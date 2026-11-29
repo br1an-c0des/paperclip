@@ -1,6 +1,6 @@
-import type { AiConnectionList } from "@paperclipai/shared";
+import type { AiConnectionCheckResult, AiConnectionList } from "@paperclipai/shared";
 import { createMutation, createQuery, useQueryClient } from "@tanstack/solid-query";
-import { Crown, RefreshCw } from "lucide-solid";
+import { Crown, RefreshCw, ShieldCheck } from "lucide-solid";
 import { createSignal, For, Match, Show, Switch } from "solid-js";
 import { aiConnectionsApi } from "@/api/ai-connections";
 import { healthApi } from "@/api/health";
@@ -12,6 +12,7 @@ import { InfoTip } from "@/ui/InfoTip";
 import { TonePill } from "@/ui/Status";
 import { pushToast } from "@/ui/Toast";
 import {
+  canCheckConnection,
   canMakeDefault,
   canReconnect,
   localLoginSupported,
@@ -35,7 +36,8 @@ import { PoolsCard } from "./pools/Pools";
  *
  * Lists every connection you can use (`GET ai-connections`), lets you make your own personal one
  * your default (`PUT default`), checks usage where the provider reports it (`GET :id/usage`), shows
- * runs using it (`GET :id/active-runs`), and adds or reconnects a Claude account (ConnectionSetup,
+ * runs using it (`GET :id/active-runs`), checks one that needs attention with the provider and
+ * restores it if it still signs in (`POST :id/check`, bug 107), and adds or reconnects a Claude account (ConnectionSetup,
  * which New agent uses too). A Claude subscription's Account panel asks the provider which account
  * and organization it signs in as (`GET :id/identity`, ai-identity-model.ts).
  */
@@ -169,9 +171,31 @@ function ConnectionRow(props: {
   onReconnect: () => void;
 }) {
   const company = useCompany();
+  const client = useQueryClient();
   const [usageOpen, setUsageOpen] = createSignal(false);
   const [accountOpen, setAccountOpen] = createSignal(false);
   const status = () => STATUS_META[props.connection.status];
+  // Check connection: a still-working sign-in comes back without signing in again; a refusal
+  // stays on the row, so the next step (Reconnect) is next to it.
+  const [checkFailure, setCheckFailure] = createSignal<string | null>(null);
+  const check = createMutation(() => ({
+    mutationFn: () => aiConnectionsApi.check(company().id, props.connection.id, props.connection.grantId),
+    onMutate: () => setCheckFailure(null),
+    onSuccess: (result: AiConnectionCheckResult) => {
+      if (result.status !== "ok") {
+        setCheckFailure(result.message);
+        return;
+      }
+      const waiting = result.resolvedRequests ?? 0;
+      pushToast({
+        title: result.restored ? `${props.connection.name} is working again` : `${props.connection.name} is working`,
+        body: waiting > 0 ? `${waiting} waiting ${waiting === 1 ? "request" : "requests"} continued.` : undefined,
+        tone: "success",
+      });
+      return client.invalidateQueries({ queryKey: queryKeys.aiConnections.list(company().id) });
+    },
+    onError: (error: Error) => setCheckFailure(error.message),
+  }));
   const runs = createQuery(() => ({
     queryKey: queryKeys.aiConnections.activeRuns(company().id, props.connection.id),
     queryFn: () => aiConnectionsApi.activeRuns(company().id, props.connection.id),
@@ -214,6 +238,13 @@ function ConnectionRow(props: {
             </div>
           )}
         </Show>
+        <Show when={checkFailure()}>
+          {(message) => (
+            <p class="cx-row-failed" role="alert">
+              {message()}
+            </p>
+          )}
+        </Show>
         <Show when={(runs.data?.length ?? 0) > 0}>
           <p class="cx-row-runs">
             In use by {runs.data!.map((run) => `${run.agentName} (${run.status})`).join(", ")}
@@ -228,6 +259,11 @@ function ConnectionRow(props: {
           <Show when={canMakeDefault(props.connection, props.list.currentUserId)}>
             <Button size="compact" disabled={props.defaultPending} icon={<Crown size={14} aria-hidden="true" />} onClick={props.onMakeDefault}>
               {props.defaultSaving ? "Setting…" : `Set as default for ${providerName(props.connection.provider)}`}
+            </Button>
+          </Show>
+          <Show when={canCheckConnection(props.connection, props.list)}>
+            <Button size="compact" disabled={check.isPending} icon={<ShieldCheck size={14} aria-hidden="true" />} onClick={() => check.mutate()}>
+              {check.isPending ? "Checking…" : "Check connection"}
             </Button>
           </Show>
           <Show when={canReconnect(props.connection, props.list)}>
