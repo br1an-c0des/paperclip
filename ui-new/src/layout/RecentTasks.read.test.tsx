@@ -13,7 +13,7 @@ import { RecentTasks } from "./RecentTasks";
 /*
  * The recent tasks' unread dot against a server that keeps your read state (BRA-48): it shows when
  * someone else comments, stays off for your own activity, and clears as soon as you open the task,
- * without a reload. Whether a comment or a change counts as unread is the server's rule (the
+ * without a reload, and again when a comment arrives while it's open (BRA-140). Whether a comment or a change counts as unread is the server's rule (the
  * Inbox's, `unreadForUserCondition`; server issue-summaries-routes.test.ts checks the two agree):
  * here the fake server applies it and the nav must follow what it says.
  */
@@ -29,14 +29,15 @@ const json = (body: unknown) => Promise.resolve(new Response(JSON.stringify(body
 
 /** The server: one task, read or unread for you, and the requests it got. */
 function fakeServer() {
-  const state = { unread: false, reads: [] as string[] };
+  // `sticky`: a read mark that doesn't clear the unread state (a server rule that disagrees).
+  const state = { unread: false, sticky: false, reads: [] as string[] };
   vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input), "http://x");
     const method = init?.method ?? "GET";
     if (method === "POST" && /\/issues\/[^/]+\/read$/.test(url.pathname)) {
       const id = url.pathname.split("/").at(-2)!;
       state.reads.push(id);
-      state.unread = false;
+      if (!state.sticky) state.unread = false;
       return json({ id, lastReadAt: "2026-11-29T00:00:00.000Z" });
     }
     if (url.pathname.endsWith("/issues/summaries")) {
@@ -155,6 +156,68 @@ describe("Recent tasks' unread dot", () => {
     setOpen(opened({ parentId: null }));
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(server.reads).toEqual(["t1"]);
+  });
+
+  it("clears a comment that arrives while the task is open, with one read mark", async () => {
+    const server = fakeServer();
+    renderNav(client, () => opened());
+    await waitFor(() => expect(server.reads).toEqual(["t1"]));
+    await loaded(client);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(dot()).toBeNull();
+
+    // An agent comments on the open task: the nav refetches, sees it unread, and the task marks it read again.
+    server.unread = true;
+    refreshRecentNav(client, "c1", comment({ actorType: "agent", actorId: "agent-1" }), { userId: YOU });
+    await waitFor(() => expect(server.reads).toEqual(["t1", "t1"]));
+    await waitFor(() => expect(dot()).toBeNull());
+
+    // Refetches that find it read don't mark it again.
+    refreshRecentNav(client, "c1", comment({ actorType: "user", actorId: YOU }), { userId: YOU });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(server.reads).toEqual(["t1", "t1"]);
+
+    // A second comment is a second change to unread: one more mark.
+    server.unread = true;
+    refreshRecentNav(client, "c1", comment({ actorType: "agent", actorId: "agent-1" }), { userId: YOU });
+    await waitFor(() => expect(server.reads).toEqual(["t1", "t1", "t1"]));
+    await waitFor(() => expect(dot()).toBeNull());
+  });
+
+  it("doesn't mark again while the server keeps calling the open task unread", async () => {
+    const server = fakeServer();
+    renderNav(client, () => opened());
+    await waitFor(() => expect(server.reads).toEqual(["t1"]));
+    await loaded(client);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    // A server whose read mark doesn't stick: one mark for the change to unread, then no loop.
+    server.unread = true;
+    server.sticky = true;
+    refreshRecentNav(client, "c1", comment({ actorType: "agent", actorId: "agent-1" }), { userId: YOU });
+    await waitFor(() => expect(server.reads).toEqual(["t1", "t1"]));
+    refreshRecentNav(client, "c1", comment({ actorType: "agent", actorId: "agent-1" }), { userId: YOU });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(server.reads).toEqual(["t1", "t1"]);
+    expect(dot()).not.toBeNull();
+  });
+
+  it("still turns unread when someone comments on a task that isn't open", async () => {
+    const server = fakeServer();
+    const [open, setOpen] = createSignal<ReturnType<typeof opened> | undefined>(opened());
+    renderNav(client, open);
+    await waitFor(() => expect(server.reads).toEqual(["t1"]));
+    await loaded(client);
+
+    // You close the task; then an agent comments.
+    setOpen(undefined);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    server.unread = true;
+    refreshRecentNav(client, "c1", comment({ actorType: "agent", actorId: "agent-1" }), { userId: YOU });
+    await waitFor(() => expect(dot()).not.toBeNull());
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(server.reads).toEqual(["t1"]);
+    expect(link().classList.contains("navi--unread")).toBe(true);
   });
 
   it("leaves a chat to mark its own read point", async () => {
