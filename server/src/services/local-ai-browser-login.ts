@@ -1,11 +1,16 @@
-import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { execFile, spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { open } from "node:fs/promises";
 import { constants } from "node:fs";
 import path from "node:path";
-import { runSetupTokenLogin } from "@paperclipai/adapter-claude-local/server";
+import {
+  runSetupTokenLogin,
+  SETUP_TOKEN_LOGIN_ENV,
+  SETUP_TOKEN_PROMPT_TIMEOUT_MS,
+} from "@paperclipai/adapter-claude-local/server";
 import { runDeviceLogin } from "@paperclipai/adapter-codex-local/server";
 import { ensureCommandResolvable, resolveCommandForLogs } from "@paperclipai/adapter-utils/server-utils";
 import { resolveCodexCommand, startAntigravityBrowserLogin } from "../vendor/paperclip-runner/index.js";
+import { logger } from "../middleware/logger.js";
 
 export type LocalBrowserLoginState = {
   authorizationUrl?: string;
@@ -46,13 +51,37 @@ _, status = os.waitpid(pid, 0)
 sys.exit(os.waitstatus_to_exitcode(status))
 `;
 
+/** Reads `claude --version`, for the error when the CLI printed no banner. Never throws. */
+function readClaudeVersion(env: NodeJS.ProcessEnv): Promise<string | null> {
+  return new Promise((resolve) => {
+    execFile("claude", ["--version"], { env, timeout: 5_000 }, (error, stdout) => {
+      resolve(error ? null : /(\d+\.\d+\.\d+)/.exec(String(stdout))?.[1] ?? null);
+    });
+  });
+}
+
+/** The error a Claude sign-in shows when the CLI never printed a sign-in link Paperclip accepts. */
+export function claudeNoSignInLinkError(version: string | null, timedOut: boolean, promptTimeoutMs: number) {
+  const cli = version ? `Claude Code ${version}` : "Claude Code";
+  const seconds = Math.max(1, Math.round(promptTimeoutMs / 1000));
+  return timedOut
+    ? `${cli} didn't show a sign-in link within ${seconds} second${seconds === 1 ? "" : "s"}. ` +
+        "This Paperclip build may not read this Claude Code version's sign-in screen; the server log has details. Start sign-in again to retry."
+    : `${cli} stopped before showing a sign-in link; the server log has details. Start sign-in again to retry.`;
+}
+
 /** Run the same browser-code login used by sandbox connections on the local host. */
-export function startLocalBrowserLogin(provider: "anthropic" | "openai" | "google", home: string): LocalBrowserLoginState {
+export function startLocalBrowserLogin(
+  provider: "anthropic" | "openai" | "google",
+  home: string,
+  options: { promptTimeoutMs?: number } = {},
+): LocalBrowserLoginState {
   if (provider === "google") return startAntigravityBrowserLogin(home);
   const controller = new AbortController();
   const state: LocalBrowserLoginState = { abort: () => controller.abort() };
   const args = provider === "anthropic" ? ["setup-token"] : ["login", "--device-auth"];
   let child: ChildProcessWithoutNullStreams | null = null;
+  let loginEnv: NodeJS.ProcessEnv | undefined;
   const driver = {
     async start(_command: string, onData: (chunk: string) => void): Promise<{ exitCode: number | null }> {
       let executable = "claude";
@@ -80,7 +109,11 @@ export function startLocalBrowserLogin(provider: "anthropic" | "openai" | "googl
         CLAUDE_CONFIG_DIR: provider === "anthropic" ? home : process.env.CLAUDE_CONFIG_DIR,
         CODEX_HOME: provider === "openai" ? home : process.env.CODEX_HOME,
         BROWSER: "true",
+        // Claude Code 2.1.332 prints a compact sign-in link by default; the full
+        // one lets the parser check every query value (bug 108).
+        ...(provider === "anthropic" ? SETUP_TOKEN_LOGIN_ENV : {}),
       };
+      loginEnv = env;
       return new Promise((resolve, reject) => {
         child = spawn("python3", ["-u", "-c", PYTHON_PTY_BRIDGE, executable, ...args], { env, stdio: ["pipe", "pipe", "pipe"] });
         child.stdout.on("data", (bytes: Buffer) => onData(bytes.toString("utf8")));
@@ -102,8 +135,15 @@ export function startLocalBrowserLogin(provider: "anthropic" | "openai" | "googl
     let deliverCode: ((code: string) => void) | undefined;
     const codeReady = new Promise<string>((resolve) => { deliverCode = resolve; });
     state.submitCode = (code) => { deliverCode?.(code); deliverCode = undefined; };
+    const promptTimeoutMs = options.promptTimeoutMs ?? SETUP_TOKEN_PROMPT_TIMEOUT_MS;
     void runSetupTokenLogin(driver, {
-      timeoutMs: 300_000, signal: controller.signal,
+      timeoutMs: 300_000, signal: controller.signal, promptTimeoutMs,
+      // Fixed status lines. When no sign-in link appears, the runner reports the
+      // CLI version and a redacted output tail (no URL query, code or token), so
+      // the next change to the CLI's sign-in screen shows in the log (bug 108).
+      log: (line) => logger.debug({ provider: "anthropic" }, line),
+      onNoPrompt: (diagnostic) => logger.warn({ provider: "anthropic", ...diagnostic },
+        `Claude sign-in: Claude Code ${diagnostic.cliVersion ?? "(version unknown)"} showed no sign-in link Paperclip could read`),
       onPrompt: (prompt) => { state.authorizationUrl = prompt.url; },
       provideCode: (signal) => new Promise<string>((resolve, reject) => {
         const abort = () => reject(new Error("Local sign-in cancelled"));
@@ -120,7 +160,13 @@ export function startLocalBrowserLogin(provider: "anthropic" | "openai" | "googl
           await file.close();
         }
       },
-    }).then((result) => { state.outcome = result.outcome === "success" ? "success" : "failure"; })
+    }).then(async (result) => {
+      if (result.outcome !== "success" && !result.promptSurfaced && result.outcome !== "cancelled" && !state.error) {
+        const version = result.cliVersion ?? (loginEnv ? await readClaudeVersion(loginEnv) : null);
+        state.error = claudeNoSignInLinkError(version, result.promptTimedOut, promptTimeoutMs);
+      }
+      state.outcome = result.outcome === "success" ? "success" : "failure";
+    })
       .catch(() => { state.outcome = "failure"; });
   } else {
     void runDeviceLogin(driver, {

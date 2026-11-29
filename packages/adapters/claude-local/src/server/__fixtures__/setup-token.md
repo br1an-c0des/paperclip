@@ -153,3 +153,28 @@ EMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256&redirect_uri=https%3A%2
 Fcallback&response_type=code&scope=user%3Ainference&state=Xy7Kd2Pq9Rn4Vb8Lf1Mw6Zc3Hj0Tg5Us
 Paste code here if prompted >
 ```
+
+## Claude Code 2.1.332 (2026-11-29, bug 108)
+
+Captured under the server's python PTY bridge (80 columns, fresh `CLAUDE_CONFIG_DIR`, `BROWSER=true`).
+The raw streams are `setup-token-2.1.332-compact.pty.txt` and `setup-token-2.1.332-full-link.pty.txt`
+next to this file, with the `code_challenge` and `state` values replaced by same-length fakes.
+
+```text
+Welcome to Claude Code v2.1.332
+This will guide you through long-lived (1-year) auth token setup for your Claude account. Claude subscription required.
+· Opening browser to sign in…
+Browser didn't open? Use the URL below to sign in (c to copy)
+https://claude.ai/oauth/authorize?I<REDACTED_CODE_CHALLENGE>
+Paste code here if prompted
+╭──────╮ (a bordered input box)
+```
+
+- By default 2.1.332 prints a **compact link**: `https://claude.ai/oauth/authorize?<flags><code_challenge>`.
+  `<flags>` is a base64url number (alphabet `A–Z a–z 0–9 - _`): bit 0 is the client index, bit
+  `i + 1` is scope `i` of `org:create_api_key, user:profile, user:inference, …`; `I` = 8 =
+  `user:inference` only. The `state` parameter is dropped. The CLI compacts only a URL whose
+  `redirect_uri` is the manual callback, with `code=true`, `response_type=code` and `S256`.
+- With `CLAUDE_CODE_FULL_SIGN_IN_LINK=1` it prints the full link,
+  `https://claude.com/cai/oauth/authorize` with the eight query keys above, as a five-row OSC 8
+  hyperlink. The server sets this variable; the parser accepts both forms.

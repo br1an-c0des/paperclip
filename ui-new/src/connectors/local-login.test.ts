@@ -200,6 +200,53 @@ describe("createLoginController", () => {
     expect(states.length).toBe(seen);
   });
 
+  it("cancels the attempt on cancel, and the next begin starts a new one", async () => {
+    const { api, controller, last } = setup();
+    controller.begin(intent);
+    await flush();
+    controller.cancel();
+    await flush();
+    expect(api.cancelLocalLogin).toHaveBeenCalledWith("co1", "attempt-1");
+    expect(last()).toEqual({ phase: "idle" });
+    await vi.advanceTimersByTimeAsync(POLL_MS * 2);
+    expect(api.checkLocalLogin).toHaveBeenCalledTimes(1);
+
+    controller.begin(intent);
+    await flush();
+    expect(api.startLocalLogin).toHaveBeenCalledTimes(2);
+    expect(api.startLocalLogin).toHaveBeenLastCalledWith("co1", intent);
+    expect(api.checkLocalLogin).toHaveBeenLastCalledWith("co1", { ...intent, localSessionId: "attempt-2" });
+  });
+
+  it("cancels an attempt that is still starting once it has started", async () => {
+    const { api, controller } = setup();
+    controller.begin(intent);
+    controller.cancel();
+    await flush();
+    expect(api.cancelLocalLogin).toHaveBeenCalledWith("co1", "attempt-1");
+  });
+
+  it("doesn't cancel a saved attempt", async () => {
+    const { api, controller } = setup();
+    api.checkLocalLogin.mockResolvedValue({ status: "ready" });
+    controller.begin(intent);
+    await flush();
+    await controller.connect();
+    controller.cancel();
+    await flush();
+    expect(api.cancelLocalLogin).not.toHaveBeenCalled();
+  });
+
+  it("stops polling once the server reports an error", async () => {
+    const { api, controller, last } = setup();
+    api.checkLocalLogin.mockResolvedValue({ status: "sign_in_required", error: "Claude Code 2.1.400 didn't show a sign-in link within 30 seconds." });
+    controller.begin(intent);
+    await flush();
+    expect(last()).toMatchObject({ phase: "error" });
+    await vi.advanceTimersByTimeAsync(POLL_MS * 3);
+    expect(api.checkLocalLogin).toHaveBeenCalledTimes(1);
+  });
+
   it("drops a check that answers after the attempt was replaced", async () => {
     const { api, controller, last } = setup();
     let answer!: (value: typeof SIGN_IN) => void;

@@ -63,6 +63,13 @@ it("keeps per-build runtime metadata out of the weekly CLI-install cache", () =>
   }
 });
 
+it("pins the Claude Code CLI the subscription sign-in was checked against (bug 108)", () => {
+  const production = stageBody(dockerfile, "production");
+  expect(production).toMatch(/^ARG CLAUDE_CODE_VERSION=\d+\.\d+\.\d+$/m);
+  expect(production).toContain('"@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}"');
+  expect(production).not.toContain("@anthropic-ai/claude-code@latest");
+});
+
 describe("docker build-stamp wiring", () => {
   it("declares PAPERCLIP_BUILD_COMMIT in the build stage before the server build", () => {
     const build = stageBody(dockerfile, "build");

@@ -6,6 +6,7 @@ import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { startLocalBrowserLogin } from "./local-ai-browser-login.js";
 import { resolveCodexCommand } from "../vendor/paperclip-runner/index.js";
+import { logger } from "../middleware/logger.js";
 
 vi.mock("../vendor/paperclip-runner/index.js", () => ({
   resolveCodexCommand: vi.fn(),
@@ -197,6 +198,8 @@ describe.skipIf(process.platform === "win32")("local browser subscription login"
   it("accepts a Claude browser code and stores its token only in the attempt home", async () => {
     const url = "https://claude.com/cai/oauth/authorize?client_id=cid&code=abcdefgh&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256&redirect_uri=https%3A%2F%2Fplatform.claude.com%2Foauth%2Fcode%2Fcallback&response_type=code&scope=user&state=0123456789abcdef";
     const home = await fakeCli("claude", [
+      // The full sign-in link, not 2.1.332's compact one (bug 108).
+      '[ "$CLAUDE_CODE_FULL_SIGN_IN_LINK" = 1 ] || exit 15',
       'printf "Welcome to Claude Code\\nOpening browser to sign in…\\nBrowser didn\x27t open? Use the url below to sign in (c to copy)\\n"',
       `printf '%s\\n' '${url}'`,
       'printf "Paste code here if prompted >\\n"',
@@ -237,6 +240,44 @@ describe.skipIf(process.platform === "win32")("local browser subscription login"
     await vi.waitFor(() => expect(login.outcome).toBe("failure"), { timeout: 5000 });
     await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow(), { timeout: 5000 });
     await expect(readFile(path.join(home, ".credentials.json"))).rejects.toThrow();
+  });
+
+  it("fails a Claude sign-in that shows no usable link by the prompt deadline, naming the CLI version", async () => {
+    // Bug 108: an unreadable link left the dialog on "Preparing the sign-in link…"
+    // until the attempt expired, with nothing logged.
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => undefined as never);
+    const home = await fakeCli("claude", [
+      'echo $$ > "$CLAUDE_CONFIG_DIR/login.pid"',
+      'printf "Welcome to Claude Code v9.9.9\\nBrowser didn\x27t open? Use the URL below to sign in (c to copy)\\n"',
+      'printf "https://claude.ai/oauth/authorize?new-shape&state=PRIVATESTATEVALUE0123456789\\n"',
+      'printf "Paste code here if prompted\\n"',
+      'read -r entered',
+    ].join("\n"));
+    const login = startLocalBrowserLogin("anthropic", home, { promptTimeoutMs: 1000 });
+    await vi.waitFor(() => expect(login.outcome).toBe("failure"), { timeout: 5000 });
+    expect(login.authorizationUrl).toBeUndefined();
+    expect(login.error).toBe("Claude Code 9.9.9 didn't show a sign-in link within 1 second. This Paperclip build may not read this Claude Code version's sign-in screen; the server log has details. Start sign-in again to retry.");
+    expect(warn).toHaveBeenCalledTimes(1);
+    const [fields, message] = warn.mock.calls[0] as unknown as [Record<string, unknown>, string];
+    expect(message).toContain("Claude Code 9.9.9");
+    expect(fields).toMatchObject({ provider: "anthropic", reason: "prompt_timeout", cliVersion: "9.9.9" });
+    expect(fields.outputTail).toContain("https://claude.ai/oauth/authorize?[redacted]");
+    expect(JSON.stringify(warn.mock.calls)).not.toContain("PRIVATESTATEVALUE");
+    const pid = Number(await readFile(path.join(home, "login.pid"), "utf8"));
+    await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow(), { timeout: 5000 });
+  });
+
+  it("names the CLI version from claude --version when Claude exits before a link", async () => {
+    vi.spyOn(logger, "warn").mockImplementation(() => undefined as never);
+    const home = await fakeCli("claude", [
+      '[ "$1" = "--version" ] && { echo "7.7.7 (Claude Code)"; exit 0; }',
+      'echo "private-provider-error"',
+      'exit 1',
+    ].join("\n"));
+    const login = startLocalBrowserLogin("anthropic", home, { promptTimeoutMs: 5000 });
+    await vi.waitFor(() => expect(login.outcome).toBe("failure"), { timeout: 5000 });
+    expect(login.error).toBe("Claude Code 7.7.7 stopped before showing a sign-in link; the server log has details. Start sign-in again to retry.");
+    expect(JSON.stringify(login)).not.toContain("private-provider-error");
   });
 
   it("returns a fixed failure without exposing provider error output", async () => {

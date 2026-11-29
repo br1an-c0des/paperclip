@@ -35,7 +35,7 @@ const manager: AiConnectionList = { currentUserId: "me", canManageConnections: t
 function renderSetup(options: { list?: AiConnectionList; subscriptionSupported?: boolean } = {}) {
   const onSaved = vi.fn();
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(() => (
+  const view = render(() => (
     <QueryClientProvider client={client}>
       <ConnectionSetup
         open
@@ -46,10 +46,11 @@ function renderSetup(options: { list?: AiConnectionList; subscriptionSupported?:
       />
     </QueryClientProvider>
   ));
-  return { onSaved };
+  return { onSaved, unmount: view.unmount };
 }
 
 beforeEach(() => {
+  vi.clearAllMocks();
   api.startLocalLogin.mockResolvedValue({ sessionId: "attempt-1", expiresAt: "2099-01-01T00:30:00Z" });
   api.checkLocalLogin.mockResolvedValue({ status: "sign_in_required", authorizationUrl: "https://claude.ai/oauth/authorize?x=1" });
   api.submitLocalLoginCode.mockResolvedValue({ ok: true });
@@ -85,6 +86,39 @@ describe("ConnectionSetup", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save connection" }));
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith("Company Claude subscription", { connectionId: "conn-1", grantId: "grant-1" }));
     expect(api.connectLocal).toHaveBeenCalledWith("co1", expect.objectContaining({ localSessionId: "attempt-1", agentIds: ["a2"] }));
+  });
+
+  it("shows the server's sign-in error with Start sign-in again, which starts a fresh attempt", async () => {
+    // Bug 108: a sign-in whose link never appeared waited on "Preparing the sign-in link…".
+    api.checkLocalLogin.mockResolvedValue({
+      status: "sign_in_required",
+      error: "Claude Code 2.1.400 didn't show a sign-in link within 30 seconds.",
+    });
+    renderSetup();
+    fireEvent.click(await screen.findByRole("button", { name: "Continue to sign-in" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("didn't show a sign-in link");
+    api.checkLocalLogin.mockResolvedValue({ status: "sign_in_required", authorizationUrl: "https://claude.ai/oauth/authorize?x=1" });
+    fireEvent.click(screen.getByRole("button", { name: "Start sign-in again" }));
+    await screen.findByRole("link", { name: /sign in to claude/i });
+    expect(api.cancelLocalLogin).toHaveBeenCalledWith("co1", "attempt-1");
+    expect(api.startLocalLogin).toHaveBeenLastCalledWith("co1", expect.objectContaining({ restart: true }));
+  });
+
+  it("cancels the sign-in when going back to the details", async () => {
+    renderSetup();
+    fireEvent.click(await screen.findByRole("button", { name: "Continue to sign-in" }));
+    await screen.findByRole("link", { name: /sign in to claude/i });
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    await waitFor(() => expect(api.cancelLocalLogin).toHaveBeenCalledWith("co1", "attempt-1"));
+    expect(screen.getByRole("button", { name: "Continue to sign-in" })).toBeTruthy();
+  });
+
+  it("cancels the sign-in when the dialog closes", async () => {
+    const { unmount } = renderSetup();
+    fireEvent.click(await screen.findByRole("button", { name: "Continue to sign-in" }));
+    await screen.findByRole("link", { name: /sign in to claude/i });
+    unmount();
+    await waitFor(() => expect(api.cancelLocalLogin).toHaveBeenCalledWith("co1", "attempt-1"));
   });
 
   it("saves an API key", async () => {
