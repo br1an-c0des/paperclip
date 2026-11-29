@@ -52,6 +52,7 @@ import { getRunLogStore } from "../services/run-log-store.js";
 import * as nativeRunLogRecovery from "../services/native-runtime/native-run-log-recovery.js";
 import { terminalizeLegacyExecution } from "../services/legacy-execution-recovery.js";
 import { settleUnrecoverableExecutions } from "../services/execution-recovery-resolution.js";
+import { recordLegacyAgentSelfHandoff } from "../run-task-ownership.js";
 import {
   WORKSPACE_WORKTREE_REQUIRES_PROJECT_CODE,
   WORKSPACE_WORKTREE_REQUIRES_PROJECT_MESSAGE,
@@ -6968,6 +6969,75 @@ describeEmbeddedPostgres("issueService.assertCheckoutOwner stale checkout adopti
     });
     expect(await db.select().from(issueRecoveryActions).where(eq(issueRecoveryActions.sourceIssueId, seeded.issueId)))
       .toHaveLength(0);
+  });
+
+  // Bug 111: the run handing its task to a reviewer agent keeps running, but no longer owns the task.
+  it.each(["succeeded", "failed"])("preserves an agent handoff when the outgoing legacy run later %s", async status => {
+    const seeded = await seedOwnershipIssue({ checkoutStatus: "failed" });
+    const original = await svc.getById(seeded.issueId);
+    const reviewerAgentId = randomUUID();
+    await db.insert(agents).values({
+      id: reviewerAgentId, companyId: original!.companyId, name: "Reviewer", role: "engineer", status: "active",
+      adapterType: "codex_local", adapterConfig: {}, runtimeConfig: {}, permissions: {},
+    });
+    await db.update(heartbeatRuns).set({
+      contextSnapshot: { issueId: seeded.issueId },
+    }).where(eq(heartbeatRuns.id, seeded.actorRunId));
+    await svc.assertCheckoutOwner(seeded.issueId, seeded.actorAgentId, seeded.actorRunId);
+
+    expect(await recordLegacyAgentSelfHandoff(db, { companyId: original!.companyId, runId: seeded.actorRunId,
+      agentId: seeded.actorAgentId, issueId: seeded.issueId, assigneeAgentId: reviewerAgentId })).toBe(true);
+    // The record alone changes nothing while the task is still this run's agent's.
+    await svc.update(seeded.issueId, { title: "Still mine", actorAgentId: seeded.actorAgentId, actorRunId: seeded.actorRunId });
+    const handoff = await svc.update(seeded.issueId, {
+      assigneeAgentId: reviewerAgentId,
+      status: "in_review",
+      actorAgentId: seeded.actorAgentId,
+      actorRunId: seeded.actorRunId,
+    });
+    expect(handoff).toMatchObject({
+      assigneeAgentId: reviewerAgentId, status: "in_review", checkoutRunId: null, executionRunId: null,
+    });
+    const [run] = await db.select().from(heartbeatRuns).where(eq(heartbeatRuns.id, seeded.actorRunId));
+    expect(run!.status).toBe("running");
+    await expect(svc.update(seeded.issueId, {
+      status: "done",
+      actorAgentId: seeded.actorAgentId,
+      actorRunId: seeded.actorRunId,
+    })).rejects.toMatchObject({ status: 403, details: { code: "issue_handed_off" } });
+
+    await terminalizeLegacyExecution({
+      db,
+      run: run!,
+      status,
+      fromStatuses: ["running"],
+      reconcileIfNeeded: true,
+      patch: { finishedAt: new Date(), ...(status === "failed" ? { errorCode: "process_lost" } : {}) },
+    });
+    await settleUnrecoverableExecutions(db);
+    expect(await svc.getById(seeded.issueId)).toMatchObject({
+      status: "in_review", assigneeAgentId: reviewerAgentId, assigneeUserId: null,
+    });
+    expect(await db.select().from(issueRecoveryActions).where(eq(issueRecoveryActions.sourceIssueId, seeded.issueId)))
+      .toHaveLength(0);
+  });
+
+  it("records an agent handoff only on the running legacy run of that task", async () => {
+    const seeded = await seedOwnershipIssue({ checkoutStatus: "failed" });
+    const original = await svc.getById(seeded.issueId);
+    const input = { companyId: original!.companyId, runId: seeded.actorRunId, agentId: seeded.actorAgentId,
+      issueId: seeded.issueId, assigneeAgentId: randomUUID() };
+    // Not bound to this task.
+    expect(await recordLegacyAgentSelfHandoff(db, input)).toBe(false);
+    await db.update(heartbeatRuns).set({ contextSnapshot: { issueId: seeded.issueId }, runtimeMode: "native" })
+      .where(eq(heartbeatRuns.id, seeded.actorRunId));
+    expect(await recordLegacyAgentSelfHandoff(db, input)).toBe(false);
+    await db.update(heartbeatRuns).set({ runtimeMode: "legacy", status: "succeeded", finishedAt: new Date() })
+      .where(eq(heartbeatRuns.id, seeded.actorRunId));
+    expect(await recordLegacyAgentSelfHandoff(db, input)).toBe(false);
+    await db.update(heartbeatRuns).set({ status: "running", finishedAt: null }).where(eq(heartbeatRuns.id, seeded.actorRunId));
+    expect(await recordLegacyAgentSelfHandoff(db, { ...input, agentId: randomUUID() })).toBe(false);
+    expect(await recordLegacyAgentSelfHandoff(db, input)).toBe(true);
   });
 
   it("lets the current assignee adopt a stale terminal checkout owner", async () => {

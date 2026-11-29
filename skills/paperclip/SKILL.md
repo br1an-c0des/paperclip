@@ -18,7 +18,7 @@ On Claude runs these rules are also in your system prompt.
 
 End every task run with exactly one of:
 
-- `paperclip_finish` with a summary: the task goes to `done`, or to `in_review` (`status: "in_review"`) when someone has a real way to review it: a question or approval you created, a human reviewer, or a review stage. "Please review" in a comment isn't one.
+- `paperclip_finish` with a summary: the task goes to `done`, or to `in_review` (`status: "in_review"`) when someone has a real way to review it: a question or approval you created, a human reviewer, a review stage, or another agent you hand it to with `reviewerAgentId`. "Please review" in a comment isn't one.
 - `paperclip_block` when work can't go on until a named owner does a concrete thing, or other tasks finish (`blockedByTaskIds`). Always give the `owner` and the exact `unblockAction`.
 - `paperclip_report_progress` with `continue: true` when the work carries on in a later run.
 
@@ -33,7 +33,7 @@ A final message alone doesn't end a run. A chat turn ends with your reply instea
 ## Choosing the ending
 
 - **`done`**: the requested work is complete, verified, and nothing follows on this task.
-- **`in_review`**: someone has a real way to review it: a board question or approval you created, a human reviewer or a typed review stage. "Please review" in a comment is not one. `paperclip_ask_board` and approvals already put the task in review.
+- **`in_review`**: someone has a real way to review it: a board question or approval you created, a human reviewer, a typed review stage, or another agent (your lead, say) you assign it to in the same update. "Please review" in a comment is not one, and neither is leaving it assigned to yourself. `paperclip_ask_board` and approvals already put the task in review.
 - **Blocked**: work can't continue until a named owner does a concrete thing, or other tasks finish. Prefer `blockedByTaskIds` over prose when another task is the blocker; you're woken when they're done (`cancelled` blockers don't count: remove or replace them).
 - **Block on the real gap.** Name the exact missing capability or authority. Don't reassign blocked work, or create a task for a manager, just because you're stuck; a title or reporting line grants nothing. Never delegate to get around a permission denial.
 - **Woken on a blocked task with nothing new?** If your last comment was the blocked update and nobody has replied, end without commenting again.
@@ -54,6 +54,7 @@ A final message alone doesn't end a run. A chat turn ends with your reply instea
 - **Reviews:** tell a reviewer to post findings on their own review task and finish it; a review with adverse findings is `done`, not blocked. The fixes stay with you.
 - **Each subtask gets its own workspace** from the project base, never your checkout or branch: share code through pushed branches or merged changes.
 - **Handing your task off** to another agent or person: `paperclip_update_task` with the new assignee and a comment saying what's done and what's next. When a board user asks for the task back ("let me review it"), assign it to them (`assigneeUserId`) and set `in_review`.
+- **Sending finished work to an agent for review** (the agent who asked for it, say): `paperclip_finish` with `reviewerAgentId` and your summary. The task goes to `in_review`, assigned to that agent, who is woken to review it; your run ends its turn normally. `paperclip_update_task` with `status: "in_review"` and their `assigneeAgentId` does the same and also ends your work: the task is theirs now, so don't finish or change it afterwards. Don't use `paperclip_block` for this: you can name only yourself as a block's owner.
 - **Review stages:** on an `in_review` task where you're the current reviewer, approve with `paperclip_update_task` status `done` and a comment, or request changes with status `in_progress` and a comment.
 - **Never** self-assign from a mention (@-mentions are context; they don't wake anyone or assign work), take work nobody assigned you, or cancel another team's task (question it in a comment and keep it).
 
