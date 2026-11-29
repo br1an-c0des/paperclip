@@ -156,6 +156,7 @@ Open bugs are also tasks in the paperclip fork project, labelled `bug`, each tit
 | 113 | [An engine change is refused while the agent's connection needs reconnecting](#113-an-engine-change-is-refused-while-the-agents-connection-needs-reconnecting) | fixed (`feee453263`, deployed 2026-11-29) | `fix/engine-default` | | 2026-11-29 | | 2026-11-29 |
 | 114 | [Core tests fail inside an agent run on server1](#114-core-tests-fail-inside-an-agent-run-on-server1) | candidate |  | | 2026-11-29 | | |
 | 115 | [Opening a task in ui-new doesn't mark it read](#115-opening-a-task-in-ui-new-doesnt-mark-it-read) | fixed (`e0cd29de5`) | `BRA-48-recent-tasks-the-read-dot-doesn-t-behave-as-expected` | | 2026-11-29 | | 2026-11-29 |
+| 116 | [A comment toast has no snippet in authenticated mode](#116-a-comment-toast-has-no-snippet-in-authenticated-mode) | candidate | | | 2026-11-29 | | |
 
 Entries 34–39 were the build plan's stage 2a list until Nov 16, 2026 (2a-1 to 2a-6). Its 2a-7, the
 plugin SDK link on Windows, is entry 4.
@@ -2041,3 +2042,15 @@ cleared when you opened the task.
 - **Left as is:** status changes by others don't make a task unread (the server's rule counts
   comments from others and requests); a comment that arrives while the task is open still leaves it
   unread until the next opening (follow-up task).
+
+### 116. A comment toast has no snippet in authenticated mode
+
+Found 2026-11-29 by Ken while fixing bug 104 ([BRA-49](/BRA/issues/BRA-49)).
+
+- **Problem:** `ui-new`'s `activityToast` (`ui-new/src/lib/live-toasts.ts`) shows the start of a
+  comment from `details.bodySnippet`. In `authenticated` mode, which server1 runs, the live-events
+  socket sends `activity.logged` with only a few named fields and no `details`
+  (`server/src/realtime/live-events-ws.ts`), so a comment toast says who commented but never what.
+- **Likely fix:** have the socket add the snippet for `issue.comment_added`, the way it adds the
+  toast identity (`activityToastIdentity`): the task read check already authorizes the viewer to
+  see the task's comments. A test in `live-events-toast.test.ts`. Not started.
