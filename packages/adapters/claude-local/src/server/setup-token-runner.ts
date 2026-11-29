@@ -6,8 +6,10 @@ import {
   type LoginRunnerResult,
 } from "@paperclipai/adapter-utils";
 import {
+  parseSetupTokenCliVersion,
   parseSetupTokenCredential,
   parseSetupTokenPrompt,
+  redactSetupTokenOutputTail,
   type SetupTokenPrompt,
 } from "./setup-token-parse.js";
 
@@ -72,6 +74,15 @@ export const CODE_SUBMIT_SETTLE_MS = 150;
 export const CLAUDE_SETUP_TOKEN_MAX_BUFFER_CHARS = 64 * 1024;
 
 /**
+ * The recommended prompt deadline in milliseconds for a local login. The CLI
+ * prints the sign-in link a few seconds after it starts (about 3 s for 2.1.332).
+ * When no link the parser accepts appears by this deadline, the runner ends the
+ * run instead of waiting out the whole login timeout, because a link that does
+ * not parse never will.
+ */
+export const SETUP_TOKEN_PROMPT_TIMEOUT_MS = 30_000;
+
+/**
  * The child side of the setup-token run. The runner never spawns the PTY
  * directly; a caller injects a concrete driver. A production driver binds these
  * methods to a PTY child that runs {@link CLAUDE_SETUP_TOKEN_COMMAND}.
@@ -126,6 +137,10 @@ export interface SetupTokenLoginResult extends LoginRunnerResult {
   codeSubmitted: boolean;
   /** True when the runner bound the token and invoked `onCredential` one time. */
   credentialDelivered: boolean;
+  /** True when the run ended because no sign-in link appeared by the prompt deadline. */
+  promptTimedOut: boolean;
+  /** The Claude Code version from the welcome banner, when the CLI printed one. */
+  cliVersion: string | null;
 }
 
 export interface RunSetupTokenLoginOptions extends LoginRunnerLifecycleOptions {
@@ -147,6 +162,31 @@ export interface RunSetupTokenLoginOptions extends LoginRunnerLifecycleOptions {
    * write. Defaults to {@link CODE_SUBMIT_SETTLE_MS}. A test sets it to 0.
    */
   codeSubmitSettleMs?: number;
+  /**
+   * How long to wait for the sign-in link, in milliseconds (see {@link
+   * SETUP_TOKEN_PROMPT_TIMEOUT_MS}). When it passes with no accepted link, the run
+   * ends with a `timeout` outcome and `promptTimedOut` set. Absent, only
+   * `timeoutMs` bounds the wait (the sandbox login keeps that behaviour).
+   */
+  promptTimeoutMs?: number;
+  /**
+   * Called once when the run ends before any sign-in link the parser accepts
+   * appeared, with the CLI version and a redacted tail of the output (see
+   * {@link redactSetupTokenOutputTail}: no URL query, no long value, no token),
+   * so the caller can log why. Kept apart from `log`, which carries only fixed
+   * status lines.
+   */
+  onNoPrompt?: (diagnostic: SetupTokenNoPromptDiagnostic) => void;
+}
+
+/** What the runner knows when no sign-in link appeared. Holds no secret. */
+export interface SetupTokenNoPromptDiagnostic {
+  /** Why the run ended: the prompt deadline, the login timeout, or the command's exit. */
+  reason: "prompt_timeout" | "login_timeout" | "exited";
+  exitCode: number | null;
+  cliVersion: string | null;
+  /** The redacted end of the output, at most about 600 characters. */
+  outputTail: string;
 }
 
 /**
@@ -205,6 +245,7 @@ export async function runSetupTokenLogin(
   const command = options.command ?? CLAUDE_SETUP_TOKEN_COMMAND;
   const codeSubmitSettleMs = options.codeSubmitSettleMs ?? CODE_SUBMIT_SETTLE_MS;
   const log = options.log ?? (() => {});
+  const { promptTimeoutMs } = options;
 
   // A private controller that fans a timeout or a cancellation into the
   // code-input routine, so a pending `provideCode` stops when the run ends.
@@ -216,6 +257,8 @@ export async function runSetupTokenLogin(
   }
 
   let promptSurfaced = false;
+  let promptTimedOut = false;
+  let cliVersion: string | null = null;
   let codeSubmitted = false;
   let submitStarted = false;
   // The runner sets this true one time, only after the mandatory sink resolves.
@@ -312,6 +355,7 @@ export async function runSetupTokenLogin(
       // Parse the full buffer before any truncation. This order finds an early
       // prompt inside one large chunk, so the runner never drops it.
       buffer += chunk;
+      cliVersion ??= parseSetupTokenCliVersion(buffer);
       const prompt = parseSetupTokenPrompt(buffer);
       if (prompt) {
         promptSurfaced = true;
@@ -346,7 +390,22 @@ export async function runSetupTokenLogin(
     promptSurfaced,
     codeSubmitted,
     credentialDelivered,
+    promptTimedOut,
+    cliVersion,
   });
+
+  // Reports the CLI version and a redacted tail of the output when the run ends
+  // with no sign-in link, so a CLI format change shows in the caller's log. The
+  // tail keeps no URL query and no long value (see redactSetupTokenOutputTail);
+  // before the prompt the stream holds no code and no token.
+  const reportNoPrompt = (reason: SetupTokenNoPromptDiagnostic["reason"], exitCode: number | null): void => {
+    if (promptSurfaced || !options.onNoPrompt) return;
+    try {
+      options.onNoPrompt({ reason, exitCode, cliVersion, outputTail: redactSetupTokenOutputTail(buffer) });
+    } catch {
+      log("[paperclip] Setup-token login: the diagnostic step errored.");
+    }
+  };
 
   try {
     if (signal?.aborted) {
@@ -354,14 +413,33 @@ export async function runSetupTokenLogin(
       return result("cancelled", null);
     }
 
-    const start = driver.start(command, onData);
-    const raced = await raceLoginRunnerExit(start, timeoutMs, controller.signal);
+    // The prompt deadline: no accepted link by then ends the run. It aborts the
+    // private controller, so the race below settles as a cancellation that the
+    // runner reports as a timeout.
+    const promptTimer = promptTimeoutMs === undefined ? undefined : setTimeout(() => {
+      if (promptSurfaced) return;
+      promptTimedOut = true;
+      controller.abort();
+    }, promptTimeoutMs);
+    let raced: Awaited<ReturnType<typeof raceLoginRunnerExit>>;
+    try {
+      const start = driver.start(command, onData);
+      raced = await raceLoginRunnerExit(start, timeoutMs, controller.signal);
+    } finally {
+      clearTimeout(promptTimer);
+    }
     // Release a pending code-input routine, then let it settle. The routine is
     // self-guarding, so this await never rejects.
     controller.abort();
     await submitPromise;
 
+    if (promptTimedOut) {
+      log("[paperclip] Setup-token login: no sign-in link by the prompt deadline; stopping the process.");
+      reportNoPrompt("prompt_timeout", null);
+      return result("timeout", null);
+    }
     if (raced.kind === "timeout") {
+      reportNoPrompt("login_timeout", null);
       log("[paperclip] Setup-token login timed out; stopping the process.");
       return result("timeout", null);
     }
@@ -371,6 +449,7 @@ export async function runSetupTokenLogin(
     }
 
     const exitCode = raced.exitCode;
+    reportNoPrompt("exited", exitCode);
     if (exitCode !== 0) {
       log("[paperclip] Setup-token login command ended with a non-zero exit code.");
       return result("failure", exitCode);
