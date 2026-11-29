@@ -1,4 +1,5 @@
 import type { UsageSummary } from "@paperclipai/adapter-utils";
+import type { TerminalResultTurnState } from "@paperclipai/adapter-utils/server-utils";
 import {
   asString,
   asNumber,
@@ -64,6 +65,64 @@ export function claudeModelReceipts(modelUsage: unknown) {
     return usage && typeof costUsd === "number" && Number.isFinite(costUsd) && costUsd >= 0 ? { model, usage, costUsd } : null;
   });
   return receipts.every((part) => part !== null) ? receipts : undefined;
+}
+
+const CLAUDE_TASK_ENDED_STATUSES = new Set(["completed", "failed", "stopped", "killed", "cancelled", "canceled", "error"]);
+
+/**
+ * Reads `claude --print --output-format stream-json` line by line and says
+ * whether the CLI is done: a `result` ends a turn, but Claude stays alive for
+ * background tasks (Bash `run_in_background`, background agents) and, when one
+ * ends, starts a new turn about it (`system/init`, then a result with
+ * `origin.kind: "task-notification"`) and exits on its own afterwards.
+ *
+ * The live set follows `system/background_tasks_changed` (the full list), plus
+ * `task_started` with `is_backgrounded: true` and the terminal statuses of
+ * `task_notification` and `task_updated`. A new turn (`system/init`,
+ * `assistant`, `user`, `stream_event`) clears the result.
+ */
+export function createClaudeTurnStateTracker() {
+  const liveTasks = new Set<string>();
+  let terminalResultSeen = false;
+
+  return (line: string): TerminalResultTurnState => {
+    const event = parseJson(line.trim());
+    if (event) {
+      const type = asString(event.type, "");
+      const subtype = asString(event.subtype, "");
+      if (type === "result") {
+        terminalResultSeen = true;
+      } else if (
+        type === "assistant" ||
+        type === "user" ||
+        type === "stream_event" ||
+        (type === "system" && subtype === "init")
+      ) {
+        terminalResultSeen = false;
+      }
+      if (type === "system") {
+        const taskId = asString(event.task_id, "");
+        if (subtype === "background_tasks_changed" && Array.isArray(event.tasks)) {
+          liveTasks.clear();
+          for (const task of event.tasks) {
+            const id = asString(parseObject(task).task_id, "");
+            if (id) liveTasks.add(id);
+          }
+        } else if (subtype === "task_started" && event.is_backgrounded === true && taskId) {
+          liveTasks.add(taskId);
+        } else if (subtype === "task_notification" && taskId && CLAUDE_TASK_ENDED_STATUSES.has(asString(event.status, ""))) {
+          liveTasks.delete(taskId);
+        } else if (
+          subtype === "task_updated" &&
+          taskId &&
+          CLAUDE_TASK_ENDED_STATUSES.has(asString(parseObject(event.patch).status, ""))
+        ) {
+          liveTasks.delete(taskId);
+        }
+      }
+    }
+    return { terminalResultSeen, liveBackgroundTasks: liveTasks.size };
+  };
 }
 
 export function parseClaudeStreamJson(stdout: string) {

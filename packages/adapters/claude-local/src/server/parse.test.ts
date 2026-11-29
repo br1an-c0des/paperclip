@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   claudeModelUsageTotals,
+  createClaudeTurnStateTracker,
   parseClaudeStreamJson,
   detectClaudeLoginRequired,
   extractClaudeRetryNotBefore,
@@ -590,5 +591,53 @@ describe("interrupted Claude accounting", () => {
     expect(parsed.usage).toEqual({ inputTokens: 35, cachedInputTokens: 40, outputTokens: 9 });
     expect(parsed.usageBasis).toBe("per_run");
     expect(parsed.costUsd).toBeNull();
+  });
+});
+
+describe("createClaudeTurnStateTracker", () => {
+  const feed = (lines: Record<string, unknown>[]) => {
+    const observe = createClaudeTurnStateTracker();
+    return lines.map((line) => observe(JSON.stringify(line)));
+  };
+  const task = (id: string) => ({ task_id: id, task_type: "local_bash", description: id });
+
+  it("holds the result while background tasks are live and releases it when they end", () => {
+    const states = feed([
+      { type: "system", subtype: "init" },
+      { type: "system", subtype: "background_tasks_changed", tasks: [task("a"), task("b")] },
+      { type: "system", subtype: "task_started", task_id: "b", is_backgrounded: true },
+      { type: "result", subtype: "success" },
+      { type: "system", subtype: "task_notification", task_id: "a", status: "completed" },
+      { type: "system", subtype: "task_updated", task_id: "b", patch: { status: "killed" } },
+    ]);
+    expect(states[3]).toEqual({ terminalResultSeen: true, liveBackgroundTasks: 2 });
+    expect(states[4]).toEqual({ terminalResultSeen: true, liveBackgroundTasks: 1 });
+    expect(states[5]).toEqual({ terminalResultSeen: true, liveBackgroundTasks: 0 });
+  });
+
+  it("ignores foreground tasks and follows the full list from background_tasks_changed", () => {
+    const states = feed([
+      { type: "system", subtype: "task_started", task_id: "fg", is_backgrounded: false },
+      { type: "system", subtype: "task_started", task_id: "bg", is_backgrounded: true },
+      { type: "system", subtype: "background_tasks_changed", tasks: [] },
+    ]);
+    expect(states.map((state) => state.liveBackgroundTasks)).toEqual([0, 1, 0]);
+  });
+
+  it("clears the result when a new turn starts, as after a resumed session's orphan notice", () => {
+    const states = feed([
+      { type: "system", subtype: "task_notification", task_id: "old", status: "stopped" },
+      { type: "result", subtype: "success", num_turns: 0, origin: { kind: "task-notification" } },
+      { type: "system", subtype: "init" },
+      { type: "assistant", message: { content: [] } },
+      { type: "result", subtype: "success" },
+    ]);
+    expect(states.map((state) => state.terminalResultSeen)).toEqual([false, true, false, false, true]);
+  });
+
+  it("skips lines that are not JSON", () => {
+    const observe = createClaudeTurnStateTracker();
+    observe(JSON.stringify({ type: "result", subtype: "success" }));
+    expect(observe("not json")).toEqual({ terminalResultSeen: true, liveBackgroundTasks: 0 });
   });
 });

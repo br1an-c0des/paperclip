@@ -41,6 +41,7 @@ import {
   ensurePathInEnv,
   refreshPaperclipWorkspaceEnvForExecution,
   hydrateFreshSessionHandoff,
+  DEFAULT_BACKGROUND_TASK_MAX_WAIT_MS,
 } from "@paperclipai/adapter-utils/server-utils";
 import {
   parseLocalProcessFilesystemScope,
@@ -52,7 +53,7 @@ import {
 import {
   claudeModelUsageTotals,
   claudeModelReceipts,
-  parseClaudeStreamJson, createClaudeStreamParser,
+  parseClaudeStreamJson, createClaudeStreamParser, createClaudeTurnStateTracker,
   describeClaudeFailure,
   detectClaudeLoginRequired,
   extractClaudeRetryNotBefore,
@@ -435,6 +436,11 @@ async function executeClaudeCli(
   const terminalResultCleanupGraceMs = Math.max(
     0,
     asNumber(config.terminalResultCleanupGraceMs, 5_000),
+  );
+  // How long background tasks Claude leaves running after its result may keep the run open.
+  const backgroundTaskMaxWaitMs = Math.max(
+    0,
+    asNumber(config.backgroundTaskMaxWaitSec, DEFAULT_BACKGROUND_TASK_MAX_WAIT_MS / 1000) * 1000,
   );
   // What the run's process sees, for the model and billing: a sealed run's own environment, or
   // the server's with the run's on top on the dormant remote paths.
@@ -1011,6 +1017,8 @@ async function executeClaudeCli(
         terminalResultCleanup: {
           graceMs: terminalResultCleanupGraceMs,
           hasTerminalResult: ({ stdout }) => parseClaudeStreamJson(stdout).resultJson !== null,
+          observeStdoutLine: createClaudeTurnStateTracker(),
+          backgroundTaskMaxWaitMs,
         },
         localProcessSandbox,
       });
@@ -1181,6 +1189,11 @@ async function executeClaudeCli(
       const parsedSubtype = asString(parsed.subtype, "").trim().toLowerCase();
       const parsedSucceeded = parsedSubtype === "success" && !parsedIsError;
       const failed = !parsedSucceeded && ((proc.exitCode ?? 0) !== 0 || parsedIsError);
+      // Paperclip stopped the CLI itself, after a successful result, because leftover work (a
+      // background task past backgroundTaskMaxWaitSec, or a process holding its output open) kept
+      // it alive. The turn's result is the outcome: seal per the result, not the kill's exit code,
+      // so the run doesn't fail and get retried; the stop stays on record in unmanagedBackgroundTask.
+      const stoppedAfterSuccessfulResult = Boolean(proc.terminalResultCleanup) && parsedSucceeded;
       // Validate-before-persist guard: never persist a sessionId whose transcript
       // is known-poisoned. The Claude CLI keeps an on-disk JSONL keyed by the
       // session id; if the last entry contains a non-`msg_`-prefixed
@@ -1291,12 +1304,14 @@ async function executeClaudeCli(
         ...(transientRetryNotBefore ? { retryNotBefore: transientRetryNotBefore.toISOString() } : {}),
         ...(transientRetryNotBefore ? { transientRetryNotBefore: transientRetryNotBefore.toISOString() } : {}),
         ...(providerQuota && transientRetryNotBefore ? { providerQuotaRetryNotBefore: transientRetryNotBefore.toISOString() } : {}),
-        ...(proc.terminalResultCleanup ? { unmanagedBackgroundTask: proc.terminalResultCleanup } : {}),
+        ...(proc.terminalResultCleanup
+          ? { unmanagedBackgroundTask: { ...proc.terminalResultCleanup, processExitCode: proc.exitCode, processSignal: proc.signal } }
+          : {}),
       };
 
       return {
-        exitCode: proc.exitCode,
-        signal: proc.signal,
+        exitCode: stoppedAfterSuccessfulResult ? 0 : proc.exitCode,
+        signal: stoppedAfterSuccessfulResult ? null : proc.signal,
         timedOut: false,
         usageComplete: parsedStream.resultJson !== null || parsed.type === "result",
         errorMessage,

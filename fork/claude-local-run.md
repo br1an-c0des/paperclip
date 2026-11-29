@@ -512,9 +512,16 @@ Claude provider keys including `CLAUDE_CONFIG_DIR`; `acpx-engine/execute.ts:590-
 - The prompt is written to stdin after `onSpawn` settles, then stdin closes (:5052-5066).
 - **Timeout:** `config.timeoutSec`, default 0 = none for local runs (`execution-target.ts:623-631`).
   On timeout: SIGTERM to the group, SIGKILL after `graceSec` (default 20) (:4989-5002).
-- **After the result line:** once a `result` event is seen, the process gets 5 s
-  (`terminalResultCleanupGraceMs`) to exit before it's killed, so background tasks Claude left
-  running can't hold the run open (:4931-4987).
+- **After the result line:** `createClaudeTurnStateTracker` (`parse.ts`) reads every stdout line
+  and tracks the live background tasks (`background_tasks_changed`, `task_started`
+  `is_backgrounded`, `task_notification`/`task_updated` end states). Claude stays alive for them
+  after its `result`, takes a turn when each ends (`system/init`, then a result with
+  `origin.kind: "task-notification"`) and exits. Once a result is seen with no live tasks and no
+  new turn, the process gets 5 s (`terminalResultCleanupGraceMs`) to exit before its group is
+  stopped. Live tasks hold it for up to `backgroundTaskMaxWaitSec` (default 1800) from the first
+  result; `timeoutSec` still applies. A stop after a successful result seals the run as succeeded,
+  with the stop in `resultJson.unmanagedBackgroundTask` (bug 109; `runChildProcess` in
+  `server-utils.ts`).
 - stdout is captured up to 4 MB for parsing (`MAX_CAPTURE_BYTES`, :151).
 - Board cancel kills the group through `runningProcesses` (`server/src/services/heartbeat/run-control.ts:1483-1631`).
   A 60 s legacy controller lease, renewed every 10 s, aborts the run if this server loses ownership

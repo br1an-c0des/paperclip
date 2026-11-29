@@ -93,6 +93,8 @@ ACP fields (only when engine="acp"):
 Operational fields:
 - timeoutSec (number, optional): run timeout in seconds
 - graceSec (number, optional): SIGTERM grace period in seconds
+- terminalResultCleanupGraceMs (number, optional, default 5000; CLI engine): once Claude has printed its final result and no background tasks are live, how long the process gets to exit on its own before Paperclip stops its process group
+- backgroundTaskMaxWaitSec (number, optional, default 1800; CLI engine): how long background tasks Claude started (Bash run_in_background, background agents) may keep the run open after its result. Claude stays alive for them, takes a turn when each ends, and exits; past this cap, counted from the first result, Paperclip stops the process at the next result. 0 stops it without waiting. timeoutSec still applies. A run stopped this way after a successful result succeeds, with the stop recorded in resultJson.unmanagedBackgroundTask
 
 Notes:
 - Claude Fable 5.2 uses model ID \`claude-fable-5-2\` (Bedrock: \`global.anthropic.claude-fable-5-2\`) and requires Claude Code v2.1.321 or later.
