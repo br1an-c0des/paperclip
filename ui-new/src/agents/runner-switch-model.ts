@@ -159,6 +159,7 @@ const CODEX_UNSUPPORTED = [
   "disableWebSearch",
   "outputInactivityTimeoutMs",
   "terminalResultCleanupGraceMs",
+  "backgroundTaskMaxWaitSec",
 ];
 
 function codex(input: Config): Translation {

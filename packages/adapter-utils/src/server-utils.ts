@@ -69,10 +69,37 @@ export interface RunProcessResult {
   terminalResultCleanup?: TerminalResultCleanupEvidence | null;
 }
 
-export interface TerminalResultCleanupOptions {
-  hasTerminalResult: (output: { stdout: string; stderr: string }) => boolean;
-  graceMs?: number;
+/** What an adapter's stdout says about the run, after the latest complete line. */
+export interface TerminalResultTurnState {
+  /** A terminal result has been printed and no new turn has started since. */
+  terminalResultSeen: boolean;
+  /** Background tasks the CLI reports still running (it stays alive for them). */
+  liveBackgroundTasks: number;
 }
+
+export interface TerminalResultCleanupOptions {
+  /**
+   * Scans new output for a terminal result. Once true it stays true. Used when
+   * `observeStdoutLine` is absent.
+   */
+  hasTerminalResult: (output: { stdout: string; stderr: string }) => boolean;
+  /**
+   * A stateful reader fed every complete stdout line of the run, in order. When
+   * given, it replaces `hasTerminalResult`: cleanup arms only while it reports a
+   * terminal result and no live background tasks, and disarms when a new turn
+   * or a background task starts.
+   */
+  observeStdoutLine?: (line: string) => TerminalResultTurnState;
+  graceMs?: number;
+  /**
+   * How long, from the first terminal result, live background tasks may hold
+   * the process before the cleanup stops it anyway. 0 stops it without waiting
+   * for them. Default 30 minutes.
+   */
+  backgroundTaskMaxWaitMs?: number;
+}
+
+export const DEFAULT_BACKGROUND_TASK_MAX_WAIT_MS = 30 * 60_000;
 
 export const UNMANAGED_BACKGROUND_TASK_STOP_REASON =
   "unmanaged_background_task_stopped";
@@ -87,6 +114,10 @@ export interface TerminalResultCleanupEvidence {
   terminalResultSeen: boolean;
   signal: NodeJS.Signals | null;
   forceKilled: boolean;
+  /** Background tasks still reported live when the cleanup stopped the process. */
+  liveBackgroundTasks?: number;
+  /** The background-task wait cap ran out (or was 0) before the tasks ended. */
+  backgroundTaskWaitExpired?: boolean;
 }
 
 interface RunningProcess {
@@ -5605,17 +5636,145 @@ export async function runChildProcess(
         let terminalCleanupKillTimer: NodeJS.Timeout | null = null;
         let terminalResultStdoutScanOffset = 0;
         let terminalResultStderrScanOffset = 0;
+        // Line-tracker mode (`observeStdoutLine`): the adapter's latest view of
+        // the stream, the partial line not yet fed to it, and the cap on how
+        // long live background tasks may hold the process after a result.
+        let turnState: TerminalResultTurnState = {
+          terminalResultSeen: false,
+          liveBackgroundTasks: 0,
+        };
+        let pendingStdoutLine = "";
+        let discardingStdoutLine = false;
+        let childExited = false;
+        let backgroundWaitTimer: NodeJS.Timeout | null = null;
+        let backgroundWaitExpired = false;
+        let liveBackgroundTasksAtStop = 0;
 
         const clearTerminalCleanupTimers = () => {
           if (terminalCleanupTimer) clearTimeout(terminalCleanupTimer);
           if (terminalCleanupKillTimer) clearTimeout(terminalCleanupKillTimer);
+          if (backgroundWaitTimer) clearTimeout(backgroundWaitTimer);
           terminalCleanupTimer = null;
           terminalCleanupKillTimer = null;
+          backgroundWaitTimer = null;
+        };
+
+        const observeStdoutText = (text: string) => {
+          const observe = opts.terminalResultCleanup?.observeStdoutLine;
+          if (!observe) return;
+          let rest = text;
+          while (rest.length > 0) {
+            const newline = rest.indexOf("\n");
+            if (newline < 0) {
+              if (!discardingStdoutLine) pendingStdoutLine += rest;
+              // A single line past the capture cap is a tool result, not an
+              // event this tracking needs; drop it rather than hold it.
+              if (pendingStdoutLine.length > MAX_CAPTURE_BYTES) {
+                pendingStdoutLine = "";
+                discardingStdoutLine = true;
+              }
+              return;
+            }
+            const line = discardingStdoutLine
+              ? null
+              : pendingStdoutLine + rest.slice(0, newline);
+            pendingStdoutLine = "";
+            discardingStdoutLine = false;
+            rest = rest.slice(newline + 1);
+            if (line === null || line.trim().length === 0) continue;
+            try {
+              turnState = observe(line);
+              if (turnState.terminalResultSeen) terminalResultSeen = true;
+            } catch (err) {
+              onLogError(err, runId, "failed to inspect terminal adapter output");
+            }
+          }
+        };
+
+        const armTerminalCleanupTimer = (
+          terminalCleanup: TerminalResultCleanupOptions,
+        ) => {
+          if (terminalCleanupTimer) return;
+          const graceMs = Math.max(0, terminalCleanup.graceMs ?? 5_000);
+          terminalCleanupTimer = setTimeout(() => {
+            terminalCleanupTimer = null;
+            if (terminalCleanupStarted || timedOut) return;
+            terminalCleanupStarted = true;
+            // Snapshot before the stop: the CLI reports its tasks stopped as it dies.
+            liveBackgroundTasksAtStop = childExited ? 0 : turnState.liveBackgroundTasks;
+            if (backgroundWaitTimer) clearTimeout(backgroundWaitTimer);
+            backgroundWaitTimer = null;
+            terminalCleanupSignal = "SIGTERM";
+            signalRunningProcess({ child, processGroupId }, "SIGTERM");
+            terminalCleanupKillTimer = setTimeout(
+              () => {
+                terminalCleanupKillTimer = null;
+                terminalCleanupSignal = "SIGKILL";
+                terminalCleanupForceKilled = true;
+                signalRunningProcess({ child, processGroupId }, "SIGKILL");
+              },
+              Math.max(1, opts.graceSec) * 1000,
+            );
+          }, graceMs);
+        };
+
+        const disarmTerminalCleanupTimer = () => {
+          if (terminalCleanupTimer) clearTimeout(terminalCleanupTimer);
+          terminalCleanupTimer = null;
+        };
+
+        const maybeArmTrackedTerminalCleanup = (
+          terminalCleanup: TerminalResultCleanupOptions,
+        ) => {
+          // Once the CLI itself has exited nothing reports turns or tasks any
+          // more: any result it printed counts, and only leftovers remain.
+          const resultSeen = childExited
+            ? terminalResultSeen
+            : turnState.terminalResultSeen;
+          const liveTasks = childExited ? 0 : turnState.liveBackgroundTasks;
+          if (!resultSeen) {
+            disarmTerminalCleanupTimer();
+            return;
+          }
+          if (liveTasks > 0 && !backgroundWaitExpired) {
+            disarmTerminalCleanupTimer();
+            startBackgroundWait(terminalCleanup);
+            if (!backgroundWaitExpired) return;
+          }
+          armTerminalCleanupTimer(terminalCleanup);
+        };
+
+        // The cap runs from the first result that found background tasks live
+        // and is not reset by later turns, so tasks that never end (a dev
+        // server, a watcher) hold the run for at most this long. When it runs
+        // out the cleanup arms at the next terminal result.
+        const startBackgroundWait = (
+          terminalCleanup: TerminalResultCleanupOptions,
+        ) => {
+          if (backgroundWaitTimer || backgroundWaitExpired) return;
+          const maxWaitMs = Math.max(
+            0,
+            terminalCleanup.backgroundTaskMaxWaitMs ??
+              DEFAULT_BACKGROUND_TASK_MAX_WAIT_MS,
+          );
+          if (maxWaitMs === 0) {
+            backgroundWaitExpired = true;
+            return;
+          }
+          backgroundWaitTimer = setTimeout(() => {
+            backgroundWaitTimer = null;
+            backgroundWaitExpired = true;
+            maybeArmTerminalResultCleanup();
+          }, maxWaitMs);
         };
 
         const maybeArmTerminalResultCleanup = () => {
           const terminalCleanup = opts.terminalResultCleanup;
           if (!terminalCleanup || terminalCleanupStarted || timedOut) return;
+          if (terminalCleanup.observeStdoutLine) {
+            maybeArmTrackedTerminalCleanup(terminalCleanup);
+            return;
+          }
           if (!terminalResultSeen) {
             const stdoutStart = Math.max(
               0,
@@ -5650,25 +5809,7 @@ export async function runChildProcess(
             }
           }
           if (!terminalResultSeen) return;
-
-          if (terminalCleanupTimer) return;
-          const graceMs = Math.max(0, terminalCleanup.graceMs ?? 5_000);
-          terminalCleanupTimer = setTimeout(() => {
-            terminalCleanupTimer = null;
-            if (terminalCleanupStarted || timedOut) return;
-            terminalCleanupStarted = true;
-            terminalCleanupSignal = "SIGTERM";
-            signalRunningProcess({ child, processGroupId }, "SIGTERM");
-            terminalCleanupKillTimer = setTimeout(
-              () => {
-                terminalCleanupKillTimer = null;
-                terminalCleanupSignal = "SIGKILL";
-                terminalCleanupForceKilled = true;
-                signalRunningProcess({ child, processGroupId }, "SIGKILL");
-              },
-              Math.max(1, opts.graceSec) * 1000,
-            );
-          }, graceMs);
+          armTerminalCleanupTimer(terminalCleanup);
         };
 
         const timeout =
@@ -5692,6 +5833,7 @@ export async function runChildProcess(
           readable.pause();
           const text = String(chunk);
           stdout = appendWithCap(stdout, text);
+          observeStdoutText(text);
           maybeArmTerminalResultCleanup();
           logChain = logChain
             .then(() => opts.onLog("stdout", text))
@@ -5766,6 +5908,7 @@ export async function runChildProcess(
         });
 
         child.on("exit", () => {
+          childExited = true;
           maybeArmTerminalResultCleanup();
         });
 
@@ -5796,6 +5939,12 @@ export async function runChildProcess(
                           terminalResultSeen,
                           signal: terminalCleanupSignal,
                           forceKilled: terminalCleanupForceKilled,
+                          ...(opts.terminalResultCleanup?.observeStdoutLine
+                            ? {
+                                liveBackgroundTasks: liveBackgroundTasksAtStop,
+                                backgroundTaskWaitExpired: backgroundWaitExpired,
+                              }
+                            : {}),
                         }
                       : null,
                   });
