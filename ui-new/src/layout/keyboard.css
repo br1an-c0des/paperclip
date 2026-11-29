@@ -54,3 +54,8 @@
   grid-template-rows: var(--vv-height);
   height: var(--vv-height);
 }
+
+/* On a phone the dock is under the keyboard, so main drops the room it kept for it (Shell.css). */
+:root[data-keyboard="open"][data-viewport="phone"] .shell-main:has(> .ch) {
+  padding-bottom: 8px;
+}
