@@ -303,6 +303,8 @@ export function installDefaultHandlers(api: MockApi, options: MockOptions = {}):
     db.issues = db.issues.filter((i) => i.id !== found.id);
     return found;
   });
+  // Opening a task marks it read for you (tasks/mark-read.ts).
+  api.post("/issues/:id/read", ({ params }) => ({ id: params.id, lastReadAt: new Date().toISOString() }));
   api.post("/companies/:companyId/issues", ({ params, body }) => {
     const input = (body ?? {}) as Partial<Issue>;
     const number = db.issues.length + 1;
