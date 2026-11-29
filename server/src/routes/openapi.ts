@@ -14210,6 +14210,16 @@ registerCurrentRoute({
   body: localAiConnectionSchema,
   responses: { 200: r.ok(), 400: r.badRequest, 401: r.unauthorized, 403: r.forbidden, 404: r.notFound, 422: r.unprocessable },
 });
+registerCurrentRoute({
+  "x-paperclip-transport": "rest",
+  "x-paperclip-connection-management": "connections:configure",
+  method: "post",
+  path: "/api/companies/{companyId}/ai-connections/{connectionId}/check",
+  tags: ["ai-connections"],
+  summary: "Check a saved AI connection's credential with the provider, restoring it and the requests waiting on it if it still signs in",
+  body: z.object({ grantId: z.string().uuid().optional() }).strict(),
+  responses: { 200: r.ok(), 400: r.badRequest, 401: r.unauthorized, 403: r.forbidden, 404: r.notFound, 422: r.unprocessable },
+});
 
 registerCurrentRoute({
   method: "post",

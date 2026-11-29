@@ -1,5 +1,6 @@
 import type {
   AiConnectionAccountIdentity,
+  AiConnectionCheckResult,
   AiConnectionList,
   AiConnectionLoginIntent,
   AiConnectionUsage,
@@ -73,6 +74,12 @@ export const aiConnectionsApi = {
   /** A saved sign-in setup, to resume; 404 once it's cancelled, failed, timed out or expired. */
   loginSetup: (companyId: string, sessionId: string, signal?: AbortSignal) =>
     api.get<AiLoginSetup>(`${base(companyId)}/login/${encodeURIComponent(sessionId)}/setup`, { signal }),
+  /**
+   * Asks the provider whether a saved credential still signs in. A connection a run marked failed
+   * that still does is restored, and the sign-in requests waiting on it continue (bug 107).
+   */
+  check: (companyId: string, connectionId: string, grantId?: string) =>
+    api.post<AiConnectionCheckResult>(`${base(companyId)}/${encodeURIComponent(connectionId)}/check`, grantId ? { grantId } : {}),
   activeRuns: (companyId: string, connectionId: string) =>
     api.get<AiConnectionActiveRun[]>(`${base(companyId)}/${encodeURIComponent(connectionId)}/active-runs`),
   /** Saves an API-key connection. The server checks the key with the provider first. */

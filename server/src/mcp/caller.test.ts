@@ -108,6 +108,15 @@ describe("createCatalogDispatch", () => {
     expect((error as Error).message).toBe("Deleting tasks needs tasks:delete");
   });
 
+  it("a validation error names the first field and what's wrong with it", async () => {
+    const api = Router();
+    api.post("/issues", (_req, res) => {
+      res.status(400).json({ error: "Validation error", details: [{ code: "invalid_format", path: ["parentId"], message: "Invalid UUID" }] });
+    });
+    const dispatch = createCatalogDispatch(api, await runCaller());
+    await expect(dispatch("POST", "/issues", {})).rejects.toMatchObject({ status: 400, message: "Validation error: parentId: Invalid UUID" });
+  });
+
   it("re-enters the API as the caller, with the run id header and a JSON body", async () => {
     const api = Router();
     api.patch("/issues/:id", (req, res) => {

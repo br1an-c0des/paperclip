@@ -16,9 +16,13 @@ import { aiConnectionsApi, type AiConnectionResult } from "@/api/ai-connections"
  * - Renaming doesn't restart sign-in, but a different target (ownership, agents, reconnected
  *   connection) does: the old attempt is cancelled (`DELETE local/attempts/:id`) before the new one
  *   starts. `retry()` cancels and starts over with `restart: true`.
- * - `expired` from a check ends the attempt; the person starts again.
- * - Leaving (`dispose`) isn't cancelling: the server resumes the same attempt when the person comes
- *   back with the same target, and reaps abandoned ones when they expire (30 minutes).
+ * - `expired` from a check ends the attempt; the person starts again. So does an `error` (such as
+ *   the server's "didn't show a sign-in link" when the CLI's sign-in screen can't be read, bug
+ *   108): polling stops and the person chooses "Start sign-in again".
+ * - `cancel()` (closing the dialog, or going back to the details) cancels the attempt, so the
+ *   server stops its `claude setup-token` at once rather than when the attempt expires (30
+ *   minutes). `dispose` only stops polling: the server resumes the same attempt when the person
+ *   comes back with the same target.
  */
 
 export type LoginApi = Pick<
@@ -133,8 +137,8 @@ export function createLoginController(options: {
       const next = await api.checkLocalLogin(companyId, { ...intent, localSessionId: result.sessionId });
       if (forRun !== run) return;
       apply(next, result);
-      // Stop polling a verified account; focus still rechecks.
-      if (next.status === "sign_in_required") timer = setTimeout(() => void check(forRun), pollMs);
+      // Stop polling a verified account or a failed sign-in; focus still rechecks.
+      if (next.status === "sign_in_required" && !next.error) timer = setTimeout(() => void check(forRun), pollMs);
     } catch (cause) {
       if (forRun === run) set({ phase: "error", message: message(cause, "Could not check the sign-in."), expired: false });
     } finally {
@@ -205,6 +209,14 @@ export function createLoginController(options: {
         return undefined;
       }
     },
+    /** Cancel the attempt and go idle. A saved (or saving) connection is left alone. */
+    cancel() {
+      run++;
+      clearTimeout(timer);
+      if (state.phase === "saving" || state.phase === "saved") return;
+      cancelCurrent();
+      if (state.phase !== "idle") set({ phase: "idle" });
+    },
     dispose() {
       run++;
       clearTimeout(timer);
@@ -235,7 +247,8 @@ export function createLocalLogin(companyId: () => string, api: LoginApi = aiConn
   onCleanup(() => {
     window.removeEventListener("focus", onFocus);
     document.removeEventListener("visibilitychange", onFocus);
-    controller?.dispose();
+    // Closing the dialog ends the sign-in on the server too.
+    controller?.cancel();
   });
   return {
     state: state as Accessor<LoginState>,
@@ -243,7 +256,7 @@ export function createLocalLogin(companyId: () => string, api: LoginApi = aiConn
     retry: () => get().retry(),
     submitCode: (code: string) => get().submitCode(code),
     connect: (name?: string) => get().connect(name),
-    /** Stop polling, as when stepping back from sign-in. The attempt stays resumable. */
-    pause: () => controller?.dispose(),
+    /** Cancel the attempt, as when stepping back from sign-in to the details. */
+    cancel: () => controller?.cancel(),
   };
 }

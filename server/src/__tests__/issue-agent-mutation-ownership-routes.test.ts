@@ -177,6 +177,7 @@ const mockOnboardingFirstTaskDependenciesAllowed = vi.hoisted(() => vi.fn(async 
 const mockGetExperimental = vi.hoisted(() => vi.fn());
 const mockResumeWorkspaceFinalization = vi.hoisted(() => vi.fn());
 const mockRecordNativeHumanSelfHandoff = vi.hoisted(() => vi.fn(async () => true));
+const mockRecordLegacyAgentSelfHandoff = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => true));
 
 function registerRouteMocks() {
   vi.doMock("../services/instance-settings.js", async () => {
@@ -199,6 +200,10 @@ function registerRouteMocks() {
   vi.doMock("../services/native-runtime/native-workspace-export-retry.js", () => ({ retryNativeWorkspaceExport: mockRetryWorkspaceExport }));
   vi.doMock("../services/workspace-recovery.js", () => ({ requestWorkspaceRecovery: mockRequestWorkspaceRecovery }));
   vi.doMock("../services/native-runtime/native-human-self-handoff.js", () => ({ recordNativeHumanSelfHandoff: mockRecordNativeHumanSelfHandoff }));
+  vi.doMock("../run-task-ownership.js", async () => ({
+    ...await vi.importActual<typeof import("../run-task-ownership.js")>("../run-task-ownership.js"),
+    recordLegacyAgentSelfHandoff: mockRecordLegacyAgentSelfHandoff,
+  }));
   vi.doMock("@paperclipai/shared/telemetry", () => ({
     trackAgentTaskCompleted: vi.fn(),
     trackErrorHandlerCrash: vi.fn(),
@@ -3095,17 +3100,175 @@ describe("agent issue mutation checkout ownership", () => {
       },
     );
 
-    it.each(["agent", "unassigned"])("still stops the outgoing run before an %s handoff", async target => {
+    it("still stops the outgoing run before an unassigned handoff", async () => {
       const res = await request(handoffApp({ ...ownerActor(), source: "agent_jwt" }))
-        .patch(`/api/issues/${issueId}`).send({
-          assigneeAgentId: target === "agent" ? peerAgentId : null,
-          assigneeUserId: null,
-        });
+        .patch(`/api/issues/${issueId}`).send({ assigneeAgentId: null, assigneeUserId: null });
       expect(res.status, JSON.stringify(res.body)).toBe(200);
       expect(mockHeartbeatService.cancelRun).toHaveBeenCalledTimes(1);
       expect(mockHeartbeatService.cancelRun.mock.invocationCallOrder[0])
         .toBeLessThan(mockIssueService.update.mock.invocationCallOrder[0]!);
     });
+  });
+
+  // Bugs 110 and 111: a run hands its finished task to another agent (its lead) to review.
+  describe("agent self-handoff to a reviewer agent", () => {
+    const runningRun = {
+      id: ownerRunId,
+      companyId,
+      agentId: ownerAgentId,
+      runtimeMode: "legacy",
+      status: "running",
+      contextSnapshot: { issueId },
+    };
+    const reviewHandoff = { assigneeAgentId: peerAgentId, status: "in_review", comment: "Done; please review." };
+    const runApp = (actor: Record<string, unknown> = { ...ownerActor(), source: "agent_jwt" }) =>
+      createApp(actor, createRunContextDb({}, ownerAgentId, ownerRunId, [], true));
+
+    beforeEach(() => {
+      mockIssueService.getById.mockResolvedValue(makeIssue({ status: "in_progress", executionRunId: ownerRunId }));
+      mockHeartbeatService.getRun.mockResolvedValue(runningRun);
+      mockHeartbeatService.cancelRun.mockResolvedValue({ ...runningRun, status: "cancelled" });
+      mockAgentService.getById.mockImplementation(async (id: string) =>
+        id === ownerAgentId || id === peerAgentId ? makeAgent(id, { status: "idle" }) : null);
+      mockAgentService.resolveByReference.mockImplementation(async (_companyId: string, id: string) => ({
+        ambiguous: false,
+        agent: await mockAgentService.getById(id),
+      }));
+    });
+
+    it.each(["in_review", "todo"])("hands the task to the reviewer as %s without cancelling the calling run, and wakes the reviewer",
+      async status => {
+        const res = await request(runApp()).patch(`/api/issues/${issueId}`).send({ ...reviewHandoff, status });
+
+        expect(res.status, JSON.stringify(res.body)).toBe(200);
+        expect(res.body).toMatchObject({ assigneeAgentId: peerAgentId, status });
+        expect(mockHeartbeatService.cancelRun).not.toHaveBeenCalled();
+        expect(mockRecordLegacyAgentSelfHandoff).toHaveBeenCalledWith(expect.anything(), {
+          companyId, runId: ownerRunId, agentId: ownerAgentId, issueId, assigneeAgentId: peerAgentId });
+        expect(mockRecordLegacyAgentSelfHandoff.mock.invocationCallOrder[0])
+          .toBeLessThan(mockIssueService.update.mock.invocationCallOrder[0]!);
+        expect(mockIssueService.update.mock.calls[0]?.[1]).toMatchObject({
+          assigneeAgentId: peerAgentId, status, actorRunId: ownerRunId, actorRunStopId: null,
+        });
+        await vi.waitFor(() => expect(mockHeartbeatService.wakeup).toHaveBeenCalledWith(peerAgentId,
+          expect.objectContaining({ source: "assignment", reason: "issue_assigned",
+            payload: expect.objectContaining({ issueId }) })));
+        const wakeCalls = mockHeartbeatService.wakeup.mock.calls as unknown as Array<[string, { payload?: Record<string, unknown> }]>;
+        const wake = wakeCalls.find(call => call[0] === peerAgentId)?.[1];
+        expect(wake?.payload?.interruptedRunId).toBeUndefined();
+      });
+
+    it("accepts in_review to a reviewer agent through paperclip_finish's body shape (no comment field)", async () => {
+      const res = await request(runApp()).patch(`/api/issues/${issueId}`)
+        .send({ assigneeAgentId: peerAgentId, status: "in_review" });
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      expect(mockHeartbeatService.cancelRun).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["yourself", { assigneeAgentId: ownerAgentId, status: "in_review" }],
+      ["no one", { assigneeAgentId: null, status: "in_review" }],
+      ["the current assignee unchanged", { status: "in_review" }],
+    ])("still refuses in_review assigned to %s", async (_label, body) => {
+      const res = await request(runApp()).patch(`/api/issues/${issueId}`).send(body);
+      expect(res.status, JSON.stringify(res.body)).toBe(422);
+      expect(res.body.details).toMatchObject({ code: "invalid_issue_disposition", missing: "review_path" });
+      expect(res.body.error).toContain("assign another agent");
+      expect(res.body.details.validReviewPaths).toContain("agent_reviewer_assignee");
+      expect(mockIssueService.update).not.toHaveBeenCalled();
+      expect(mockHeartbeatService.cancelRun).not.toHaveBeenCalled();
+    });
+
+    it.each(["paused", "terminated"])("refuses in_review to a %s reviewer agent", async reviewerStatus => {
+      // The assignee lookup saw an invokable agent; the review-path check reads it again.
+      mockAgentService.resolveByReference.mockResolvedValue({ ambiguous: false, agent: makeAgent(peerAgentId, { status: "idle" }) });
+      mockAgentService.getById.mockImplementation(async (id: string) =>
+        id === peerAgentId ? makeAgent(id, { status: reviewerStatus }) : makeAgent(id, { status: "idle" }));
+      const res = await request(runApp()).patch(`/api/issues/${issueId}`).send(reviewHandoff);
+      expect(res.status, JSON.stringify(res.body)).toBe(422);
+      expect(res.body.details).toMatchObject({ code: "invalid_issue_disposition" });
+      expect(mockIssueService.update).not.toHaveBeenCalled();
+    });
+
+    it("refuses in_review to a reviewer agent from another company", async () => {
+      mockAgentService.resolveByReference.mockResolvedValue({ ambiguous: false, agent: makeAgent(peerAgentId, { status: "idle" }) });
+      mockAgentService.getById.mockImplementation(async (id: string) => id === peerAgentId
+        ? makeAgent(id, { status: "idle", companyId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" }) : makeAgent(id, { status: "idle" }));
+      const res = await request(runApp()).patch(`/api/issues/${issueId}`).send(reviewHandoff);
+      expect(res.status, JSON.stringify(res.body)).toBe(422);
+      expect(mockIssueService.update).not.toHaveBeenCalled();
+    });
+
+    it("stops the run as before when it can no longer record the hand-off", async () => {
+      mockRecordLegacyAgentSelfHandoff.mockResolvedValueOnce(false);
+      const res = await request(runApp()).patch(`/api/issues/${issueId}`).send(reviewHandoff);
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      expect(mockHeartbeatService.cancelRun).toHaveBeenCalledWith(ownerRunId, "Cancelled before issue reassignment",
+        expect.objectContaining({ errorCode: "issue_reassigned" }));
+    });
+
+    it.each(["finish", "edit", "reassign"])("rejects the outgoing run's later %s after handing the task to another agent", async action => {
+      const app = runApp();
+      const handedOff = await request(app).patch(`/api/issues/${issueId}`).send(reviewHandoff);
+      expect(handedOff.status, JSON.stringify(handedOff.body)).toBe(200);
+      mockIssueService.getById.mockResolvedValue(makeIssue({ status: "in_review", assigneeAgentId: peerAgentId }));
+      mockHeartbeatService.getRun.mockResolvedValue({
+        ...runningRun, resultJson: { agentSelfHandoff: { issueId, assigneeAgentId: peerAgentId } } });
+      mockIssueService.update.mockClear();
+
+      const res = await request(app).patch(`/api/issues/${issueId}`).send(
+        action === "finish" ? { status: "done", comment: "Finished." } :
+          action === "edit" ? { title: "Late outgoing edit" } : { assigneeAgentId: ownerAgentId });
+
+      expect(res.status, JSON.stringify(res.body)).toBe(403);
+      expect(res.body.details).toMatchObject({ code: "issue_handed_off" });
+      expect(mockIssueService.update).not.toHaveBeenCalled();
+      expect(mockHeartbeatService.cancelRun).not.toHaveBeenCalled();
+    });
+
+    it("leaves another run on the task alone when it handed nothing off", async () => {
+      mockIssueService.getById.mockResolvedValue(makeIssue({ status: "todo", assigneeAgentId: peerAgentId }));
+      mockHeartbeatService.getRun.mockResolvedValue({ ...runningRun, resultJson: {} });
+      const res = await request(runApp()).patch(`/api/issues/${issueId}`).send({ title: "Mentioned agent's edit" });
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      expect(mockIssueService.update).toHaveBeenCalledTimes(1);
+    });
+
+    it("still stops a native run before it hands its task to another agent", async () => {
+      mockHeartbeatService.getRun.mockResolvedValue({ ...runningRun, runtimeMode: "native" });
+      const res = await request(runApp()).patch(`/api/issues/${issueId}`).send(reviewHandoff);
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      expect(mockHeartbeatService.cancelRun).toHaveBeenCalledWith(ownerRunId, "Cancelled before issue reassignment",
+        expect.objectContaining({ errorCode: "issue_reassigned" }));
+      expect(mockRecordNativeHumanSelfHandoff).not.toHaveBeenCalled();
+      expect(mockRecordLegacyAgentSelfHandoff).not.toHaveBeenCalled();
+    });
+
+    it.each(["board", "agent_key", "other_run", "other_issue", "other_agent", "other_company"])(
+      "still cancels the assignee's run when the %s reassigns the task to an agent", async scenario => {
+        let actor: Record<string, unknown> = { ...ownerActor(), source: "agent_jwt" };
+        if (scenario === "board") actor = boardActor();
+        if (scenario === "agent_key") actor = ownerActor();
+        const run = {
+          ...runningRun,
+          ...(scenario === "other_run" ? { id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" } : {}),
+          ...(scenario === "other_issue" ? { contextSnapshot: { issueId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" } } : {}),
+          ...(scenario === "other_agent" ? { agentId: peerAgentId } : {}),
+          ...(scenario === "other_company" ? { companyId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" } : {}),
+        };
+        mockHeartbeatService.getRun.mockResolvedValue(run);
+        mockHeartbeatService.cancelRun.mockRejectedValue(new Error("Execution is still stopping; termination has not been verified."));
+
+        const res = await request(runApp(actor)).patch(`/api/issues/${issueId}`)
+          .send({ assigneeAgentId: peerAgentId, status: "todo" });
+
+        expect(res.status, JSON.stringify(res.body)).toBe(500);
+        expect(mockHeartbeatService.cancelRun).toHaveBeenCalledWith(run.id, "Cancelled before issue reassignment",
+          expect.objectContaining({ errorCode: "issue_reassigned" }));
+        expect(mockRecordLegacyAgentSelfHandoff).not.toHaveBeenCalled();
+        expect(mockIssueService.update).not.toHaveBeenCalled();
+      },
+    );
   });
 
   describe("board reassignment whose run stop settles after the request", () => {

@@ -113,16 +113,26 @@ export function createRunTools(deps: CatalogDeps, catalog: () => readonly Paperc
     }),
     tool({
       name: "paperclip_finish",
-      description: "End the run's work: set its task to done (or in_review) with a summary comment. Every run ends with this or paperclip_block.",
+      description: "End the run's work: set its task to done (or in_review) with a summary comment; reviewerAgentId hands it to that agent " +
+        "to review (in_review, assigned and woken). Every run ends with this or paperclip_block.",
       action: UPDATE_TASK,
       needsRun: true,
       requestable: false,
-      input: z.object({ summary, status: z.enum(["done", "in_review"]).default("done") }).strict(),
+      input: z.object({
+        summary,
+        status: z.enum(["done", "in_review"]).optional().describe("Default done, or in_review with reviewerAgentId"),
+        reviewerAgentId: z.uuid().optional()
+          .describe("Another agent (not you) to review the work: assigns the task to them in in_review and wakes them"),
+      }).strict()
+        .refine(args => !args.reviewerAgentId || args.status !== "done", "reviewerAgentId goes with status in_review, not done"),
       run: async (caller, args, api) => {
         const taskId = await runTaskId(deps, caller);
-        const task = await api("PATCH", `/issues/${pathId(taskId)}`, { status: args.status, comment: args.summary });
-        await deps.recordDisposition(caller.runId!, disposition({ kind: "finished", tool: "paperclip_finish", taskStatus: args.status, summary: args.summary }));
-        return { task: pick(task, ["id", "identifier", "status"]), disposition: "finished" };
+        const status = args.status ?? (args.reviewerAgentId ? "in_review" : "done");
+        const task = await api("PATCH", `/issues/${pathId(taskId)}`, {
+          status, comment: args.summary, ...(args.reviewerAgentId ? { assigneeAgentId: args.reviewerAgentId } : {}),
+        });
+        await deps.recordDisposition(caller.runId!, disposition({ kind: "finished", tool: "paperclip_finish", taskStatus: status, summary: args.summary }));
+        return { task: pick(task, ["id", "identifier", "status", "assigneeAgentId"]), disposition: "finished" };
       },
     }),
     tool({

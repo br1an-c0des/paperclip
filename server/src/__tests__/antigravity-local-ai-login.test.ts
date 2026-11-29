@@ -74,7 +74,7 @@ function database() {
   return db;
 }
 
-async function fixture() {
+async function fixture(loginIntent: AiConnectionLoginIntent = intent) {
   const root = await realpath(await mkdtemp(join(tmpdir(), "paperclip-google-local-login-service-"))); roots.push(root);
   mocks.root.mockReturnValue(root);
   let release: () => void;
@@ -85,10 +85,30 @@ async function fixture() {
   mocks.save.mockResolvedValue({ connectionId: "connection-1", grantId: "grant-1" });
   const db = database(), service = localAiLoginService(db);
   db.selections.push([], [{ id: "local-environment", driver: "local", status: "active" }]);
-  const attempt = await service.start("company", "user", intent);
+  const attempt = await service.start("company", "user", loginIntent);
   const home = join(root, "ai-local-logins", attempt.sessionId);
   return { db, service, browser, attempt, home, release: release! };
 }
+
+describe("Claude local sign-in failure", () => {
+  it("answers a check with the browser login's error once it failed, instead of waiting for a link", async () => {
+    // Bug 108: the check kept answering sign_in_required with no link and no
+    // error, so the dialog waited until the attempt expired.
+    const claude: AiConnectionLoginIntent = { ...intent, provider: "anthropic", name: "Claude subscription" };
+    const f = await fixture(claude);
+    mocks.credential.mockRejectedValue(new Error("no credential yet"));
+    f.browser.authorizationUrl = undefined;
+    f.db.selections.push([f.db.session]);
+    expect(await f.service.check("company", "user", claude, f.attempt.sessionId)).toEqual({ status: "sign_in_required" });
+    f.browser.outcome = "failure";
+    f.browser.error = "Claude Code 2.1.400 didn't show a sign-in link within 30 seconds.";
+    f.db.selections.push([f.db.session]);
+    expect(await f.service.check("company", "user", claude, f.attempt.sessionId)).toEqual({
+      status: "sign_in_required", error: "Claude Code 2.1.400 didn't show a sign-in link within 30 seconds.",
+    });
+    expect(mocks.browser).toHaveBeenCalledWith("anthropic", f.home);
+  });
+});
 
 describe("Google local sign-in service admission", () => {
   it("does not check or promote an early refresh-token file until native authenticate finishes", async () => {

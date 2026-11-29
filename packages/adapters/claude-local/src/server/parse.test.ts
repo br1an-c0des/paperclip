@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   claudeModelUsageTotals,
+  createClaudeTurnStateTracker,
   parseClaudeStreamJson,
   detectClaudeLoginRequired,
   extractClaudeRetryNotBefore,
@@ -144,6 +145,103 @@ describe("detectClaudeLoginRequired", () => {
         stderr: "",
       }).requiresLogin,
     ).toBe(false);
+  });
+});
+
+describe("login and failure detection read only the CLI's own text (bug 106)", () => {
+  // A failed run (exit 143 after terminal-result cleanup) whose transcript holds
+  // server source and an MCP tool description. Every auth, rate-limit and
+  // model phrase below is the agent's reading material, not the CLI's report.
+  const transcript = [
+    '{"type":"system","subtype":"init","session_id":"s1","model":"claude-opus-5-5"}',
+    JSON.stringify({
+      type: "assistant",
+      message: {
+        model: "claude-opus-5-5",
+        content: [{ type: "text", text: "Checking the board auth guard; it returns unauthorized for agents." }],
+      },
+    }),
+    JSON.stringify({
+      type: "user",
+      message: {
+        content: [
+          {
+            type: "tool_result",
+            tool_use_id: "t1",
+            content:
+              'if (!actor) return res.status(403).json({ error: "Board authentication required" });\n' +
+              "// 401 Unauthorized, login required, please run /login\n" +
+              "if (status === 429) throw new Error('rate limit: try again later');\n" +
+              "throw new Error('model not found');",
+          },
+        ],
+      },
+    }),
+    JSON.stringify({
+      type: "system",
+      subtype: "mcp_tools",
+      text: "The server rejects unknown or unauthorized recipients.",
+    }),
+    JSON.stringify({
+      type: "result",
+      subtype: "success",
+      is_error: false,
+      result: "Waiting for the background checks; the endpoint answers 401 unauthorized as expected.",
+      session_id: "s1",
+    }),
+  ].join("\n");
+  const parsed = parseClaudeStreamJson(transcript).resultJson;
+
+  it("does not read a tool result's auth error as a login prompt", () => {
+    expect(detectClaudeLoginRequired({ parsed, stdout: transcript, stderr: "" }).requiresLogin).toBe(false);
+    expect(detectClaudeLoginRequired({ parsed: null, stdout: transcript, stderr: "" }).requiresLogin).toBe(false);
+  });
+
+  it("does not read the transcript as a transient, quota or model error", () => {
+    const input = { parsed, stdout: transcript, stderr: "", errorMessage: "Claude exited with code 143" };
+    expect(isClaudeTransientUpstreamError(input)).toBe(false);
+    expect(isClaudeProviderQuotaError(input)).toBe(false);
+    expect(isClaudeModelNotFoundError(input)).toBe(false);
+  });
+
+  it("does not take a login URL from the agent's transcript", () => {
+    const stdout = JSON.stringify({
+      type: "user",
+      message: { content: [{ type: "tool_result", content: "see https://auth.example.com/callback" }] },
+    });
+    expect(detectClaudeLoginRequired({ parsed: null, stdout, stderr: "" }).loginUrl).toBeNull();
+  });
+
+  it("still detects the CLI's real not-logged-in output", () => {
+    // Recorded from `claude --print --output-format stream-json --verbose` with
+    // an empty config dir (Claude Code 2.1.332).
+    const stdout = [
+      '{"type":"system","subtype":"init","session_id":"s2","apiKeySource":"none"}',
+      '{"type":"assistant","message":{"model":"<synthetic>","role":"assistant","content":[{"type":"text","text":"Not logged in · Please run /login"}]},"session_id":"s2","error":"authentication_failed","is_api_error_message":true}',
+      '{"type":"result","subtype":"success","is_error":true,"api_error_status":null,"terminal_reason":"api_error","result":"Not logged in · Please run /login","session_id":"s2"}',
+    ].join("\n");
+    const result = parseClaudeStreamJson(stdout).resultJson;
+    expect(detectClaudeLoginRequired({ parsed: result, stdout, stderr: "" }).requiresLogin).toBe(true);
+    // Without the result event (the CLI was killed after the synthetic message).
+    const withoutResult = stdout.split("\n").slice(0, 2).join("\n");
+    expect(detectClaudeLoginRequired({ parsed: null, stdout: withoutResult, stderr: "" }).requiresLogin).toBe(true);
+  });
+
+  it("still detects plain-text CLI login prompts on stdout", () => {
+    expect(
+      detectClaudeLoginRequired({ parsed: null, stdout: "Please run `claude login` to authenticate.", stderr: "" })
+        .requiresLogin,
+    ).toBe(true);
+  });
+
+  it("still classifies a rate limit the CLI reports on a failed run", () => {
+    const stdout = [
+      transcript.split("\n").slice(0, 3).join("\n"),
+      '{"type":"result","subtype":"success","is_error":true,"result":"API Error: 429 rate_limit_error","session_id":"s1"}',
+    ].join("\n");
+    const failed = parseClaudeStreamJson(stdout).resultJson;
+    expect(detectClaudeLoginRequired({ parsed: failed, stdout, stderr: "" }).requiresLogin).toBe(false);
+    expect(isClaudeTransientUpstreamError({ parsed: failed, stdout, stderr: "" })).toBe(true);
   });
 });
 
@@ -590,5 +688,53 @@ describe("interrupted Claude accounting", () => {
     expect(parsed.usage).toEqual({ inputTokens: 35, cachedInputTokens: 40, outputTokens: 9 });
     expect(parsed.usageBasis).toBe("per_run");
     expect(parsed.costUsd).toBeNull();
+  });
+});
+
+describe("createClaudeTurnStateTracker", () => {
+  const feed = (lines: Record<string, unknown>[]) => {
+    const observe = createClaudeTurnStateTracker();
+    return lines.map((line) => observe(JSON.stringify(line)));
+  };
+  const task = (id: string) => ({ task_id: id, task_type: "local_bash", description: id });
+
+  it("holds the result while background tasks are live and releases it when they end", () => {
+    const states = feed([
+      { type: "system", subtype: "init" },
+      { type: "system", subtype: "background_tasks_changed", tasks: [task("a"), task("b")] },
+      { type: "system", subtype: "task_started", task_id: "b", is_backgrounded: true },
+      { type: "result", subtype: "success" },
+      { type: "system", subtype: "task_notification", task_id: "a", status: "completed" },
+      { type: "system", subtype: "task_updated", task_id: "b", patch: { status: "killed" } },
+    ]);
+    expect(states[3]).toEqual({ terminalResultSeen: true, liveBackgroundTasks: 2 });
+    expect(states[4]).toEqual({ terminalResultSeen: true, liveBackgroundTasks: 1 });
+    expect(states[5]).toEqual({ terminalResultSeen: true, liveBackgroundTasks: 0 });
+  });
+
+  it("ignores foreground tasks and follows the full list from background_tasks_changed", () => {
+    const states = feed([
+      { type: "system", subtype: "task_started", task_id: "fg", is_backgrounded: false },
+      { type: "system", subtype: "task_started", task_id: "bg", is_backgrounded: true },
+      { type: "system", subtype: "background_tasks_changed", tasks: [] },
+    ]);
+    expect(states.map((state) => state.liveBackgroundTasks)).toEqual([0, 1, 0]);
+  });
+
+  it("clears the result when a new turn starts, as after a resumed session's orphan notice", () => {
+    const states = feed([
+      { type: "system", subtype: "task_notification", task_id: "old", status: "stopped" },
+      { type: "result", subtype: "success", num_turns: 0, origin: { kind: "task-notification" } },
+      { type: "system", subtype: "init" },
+      { type: "assistant", message: { content: [] } },
+      { type: "result", subtype: "success" },
+    ]);
+    expect(states.map((state) => state.terminalResultSeen)).toEqual([false, true, false, false, true]);
+  });
+
+  it("skips lines that are not JSON", () => {
+    const observe = createClaudeTurnStateTracker();
+    observe(JSON.stringify({ type: "result", subtype: "success" }));
+    expect(observe("not json")).toEqual({ terminalResultSeen: true, liveBackgroundTasks: 0 });
   });
 });

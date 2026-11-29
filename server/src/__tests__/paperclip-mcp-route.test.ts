@@ -225,6 +225,19 @@ const { recoveryPostgresSupport: support } = await import("./helpers/recovery-po
     expect(readRunDisposition(run)).toMatchObject({ kind: "finished", tool: "paperclip_finish", taskStatus: "done", summary: "Smoke test finished" });
   }, 60_000);
 
+  it("a run creates a subtask of its own task, given as an identifier (bug 103)", async () => {
+    const { f, call } = await claudeRun();
+    // The fixture's identifiers keep lowercase hex, which an identifier lookup (upper case) misses.
+    const [own] = await server.db.select().from(issues).where(eq(issues.id, f.issueId));
+    const identifier = own.identifier!.toUpperCase();
+    await server.db.update(issues).set({ identifier }).where(eq(issues.id, f.issueId));
+    const created = await call("tools/call", {
+      name: "paperclip_create_task", arguments: { title: "M7 test subtask", parentId: identifier, status: "backlog" },
+    });
+    expect(created.isError, JSON.stringify(created)).toBeUndefined();
+    expect(created.structuredContent.task).toMatchObject({ title: "M7 test subtask", parentId: f.issueId });
+  }, 60_000);
+
   it("a worker run retitles its own provisional task, and leaves a chosen title alone", async () => {
     const { f, call } = await claudeRun();
     await server.db.update(issues).set({ title: "Please investigate", titleNeedsGeneration: true }).where(eq(issues.id, f.issueId));

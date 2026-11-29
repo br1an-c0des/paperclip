@@ -142,7 +142,7 @@ function SetupBody(props: {
   // A saved sign-in goes straight to it; the same details resume the server's attempt.
   if (props.resume) queueMicrotask(continueToSignIn);
   const backToDetails = () => {
-    login.pause();
+    login.cancel();
     setStep("details");
   };
   const submitKey = (event?: Event) => {
@@ -423,7 +423,7 @@ function SetupBody(props: {
                   {new Date(expiresAt()).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
                 </time>
                 .{" "}
-                <InfoTip label="About this sign-in">You can close this dialog and come back to it.</InfoTip>
+                <InfoTip label="About this sign-in">Closing this dialog or going back cancels the sign-in.</InfoTip>
               </p>
             )}
           </Show>

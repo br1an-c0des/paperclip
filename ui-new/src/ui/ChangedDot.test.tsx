@@ -111,8 +111,8 @@ describe("what the dots say", () => {
   });
 
   it("names a harness setting's saved option, switch or text", () => {
-    const select = { key: "engine", label: "Execution engine", type: "select" as const, options: [{ value: "auto", label: "Default (ACP)" }] };
-    expect(changedText(extraChangedFrom(select, "auto"))).toBe("Changed from Default (ACP). Not saved yet.");
+    const select = { key: "engine", label: "Execution engine", type: "select" as const, options: [{ value: "auto", label: "Default (CLI)" }] };
+    expect(changedText(extraChangedFrom(select, "auto"))).toBe("Changed from Default (CLI). Not saved yet.");
     expect(changedText(extraChangedFrom({ key: "fast", label: "Fast", type: "toggle" }, false))).toBe("Changed from off. Not saved yet.");
     expect(changedText(extraChangedFrom({ key: "dir", label: "Directory", type: "text" }, ""))).toBe("Changed from empty. Not saved yet.");
   });

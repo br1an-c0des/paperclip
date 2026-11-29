@@ -87,6 +87,23 @@ export function canReconnect(connection: Connection, list: Pick<AiConnectionList
     : list.canManageConnections;
 }
 
+/**
+ * "Check connection" (`POST :id/check`, bug 107): a connection a run marked failed can be checked
+ * with the provider and restored without a new sign-in. The server checks a Claude subscription or
+ * an API key (not a custom endpoint, nor one waiting on a separate sign-in), for the account's owner
+ * or, when shared, someone who manages connections.
+ */
+export function canCheckConnection(connection: Connection, list: Pick<AiConnectionList, "currentUserId" | "canManageConnections">) {
+  if (!isCheckableConnection(connection)) return false;
+  return connection.ownership === "personal" ? connection.ownerUserId === list.currentUserId : list.canManageConnections;
+}
+
+/** The connection needs attention and its method is one the server can check. */
+export function isCheckableConnection(connection: Connection) {
+  if (connection.status !== "needs_attention" || connection.unavailableReason || connection.routing) return false;
+  return connection.method === "subscription" ? connection.provider === "anthropic" : connection.provider !== "github";
+}
+
 /** Subscription sign-in runs a CLI on the server's machine, which only some deployments allow. */
 export function localLoginSupported(health: (HealthStatus & { localAiLoginSupported?: boolean }) | undefined) {
   if (!health) return false;
