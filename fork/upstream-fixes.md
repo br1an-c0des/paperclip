@@ -145,7 +145,8 @@ Open bugs are also tasks in the paperclip fork project, labelled `bug`, each tit
 | 101 | [A task that has run can't be deleted](#101-a-task-that-has-run-cant-be-deleted) | fixed (`fec22ee0f7`, deployed 2026-11-26) | `fix/task-delete-references` | | 2026-11-26 | | 2026-11-26 |
 | 102 | [An approved permission request that didn't run gives no sign of it](#102-an-approved-permission-request-that-didnt-run-gives-no-sign-of-it) | fixed (`fec22ee0f7`, deployed 2026-11-26) | `fix/task-delete-references` | | 2026-11-26 | | 2026-11-26 |
 | 103 | [`paperclip_create_task` refuses a parent given as an identifier, with a bare "Validation error"](#103-paperclip_create_task-refuses-a-parent-given-as-an-identifier-with-a-bare-validation-error) | fixed (`ed3072c87`) | `BRA-98-mcp-create-task-refuses-a-parent-given-as-bra-123-with-a-bare-validation-error` | | 2026-11-26 | | 2026-11-29 |
-| 104 | [Agent chat: the header scrolls away, and the thread and Activity column don't scroll on their own](#104-agent-chat-the-header-scrolls-away-and-the-thread-and-activity-column-dont-scroll-on-their-own) | fixed on `BRA-50-agent-chat-the-header-scrolls-away-and-the-chat-and-activity-sidebar-don-t-scroll-separately` | `BRA-50-agent-chat-the-header-scrolls-away-and-the-chat-and-activity-sidebar-don-t-scroll-separately` | | 2026-11-29 | | |
+| 104 | [A comment on a task toasts twice, and system changes toast](#104-a-comment-on-a-task-toasts-twice-and-system-changes-toast) | fixed (`f4835f852`) | `BRA-49-commenting-on-a-task-sends-two-notifications-system-changes-shouldn-t-notify` | | 2026-11-27 | | 2026-11-29 |
+| 105 | [Agent chat: the header scrolls away, and the thread and Activity column don't scroll on their own](#105-agent-chat-the-header-scrolls-away-and-the-thread-and-activity-column-dont-scroll-on-their-own) | fixed on `BRA-50-agent-chat-the-header-scrolls-away-and-the-chat-and-activity-sidebar-don-t-scroll-separately` | `BRA-50-agent-chat-the-header-scrolls-away-and-the-chat-and-activity-sidebar-don-t-scroll-separately` | | 2026-11-29 | | |
 | 106 | [A failed run is read as "not logged in" when the agent's own output mentions authentication](#106-a-failed-run-is-read-as-not-logged-in-when-the-agents-own-output-mentions-authentication) | fixed (`feee453263`, deployed 2026-11-29) | `fix/auth-false-positive` | | 2026-11-29 | | 2026-11-29 |
 | 107 | [One auth failure blocks every agent on a shared connection, with no way back but a new sign-in](#107-one-auth-failure-blocks-every-agent-on-a-shared-connection-with-no-way-back-but-a-new-sign-in) | fixed (`feee453263`, deployed 2026-11-29) | `fix/auth-false-positive` | | 2026-11-29 | | 2026-11-29 |
 | 108 | [Signing in to Claude again never shows a link, and fails silently](#108-signing-in-to-claude-again-never-shows-a-link-and-fails-silently) | fixed (`feee453263`, deployed 2026-11-29) | `fix/setup-token-login` | | 2026-11-29 | | 2026-11-29 |
@@ -156,6 +157,7 @@ Open bugs are also tasks in the paperclip fork project, labelled `bug`, each tit
 | 113 | [An engine change is refused while the agent's connection needs reconnecting](#113-an-engine-change-is-refused-while-the-agents-connection-needs-reconnecting) | fixed (`feee453263`, deployed 2026-11-29) | `fix/engine-default` | | 2026-11-29 | | 2026-11-29 |
 | 114 | [Core tests fail inside an agent run on server1](#114-core-tests-fail-inside-an-agent-run-on-server1) | candidate |  | | 2026-11-29 | | |
 | 115 | [Opening a task in ui-new doesn't mark it read](#115-opening-a-task-in-ui-new-doesnt-mark-it-read) | fixed (`e0cd29de5`) | `BRA-48-recent-tasks-the-read-dot-doesn-t-behave-as-expected` | | 2026-11-29 | | 2026-11-29 |
+| 116 | [A comment toast has no snippet in authenticated mode](#116-a-comment-toast-has-no-snippet-in-authenticated-mode) | candidate | | | 2026-11-29 | | |
 
 Entries 34–39 were the build plan's stage 2a list until Nov 16, 2026 (2a-1 to 2a-6). Its 2a-7, the
 plugin SDK link on Windows, is entry 4.
@@ -1879,10 +1881,35 @@ UUID worked.
   issue as `field: message` (e.g. "Validation error: parentId: Invalid UUID"). Tests in
   `catalog.test.ts`, `caller.test.ts` and `paperclip-mcp-route.test.ts` (the real app).
 
-**Bug 105 is reserved** for `BRA-49-…` (a comment toasts twice), whose branch numbered its entry
-104 before `BRA-50-…` (the agent chat header) merged as 104. Renumber it to 105 when it merges.
+### 104. A comment on a task toasts twice, and system changes toast
 
-### 104. Agent chat: the header scrolls away, and the thread and Activity column don't scroll on their own
+Found 2026-11-27 on server1 ([BRA-49](/BRA/issues/BRA-49)): a comment on a task raised two
+toasts, one for the comment and one for an update, and changes the system made (reopening a task
+for a deferred comment wake, the ownership reconciler, recovery) raised "System updated…" toasts.
+
+- **Problem, part 1:** a comment that changes the task (`PATCH /issues/:id` with a `comment`,
+  which is how `paperclip_finish`, `paperclip_block` and `paperclip_update_task` post their
+  summaries, or a comment that reopens or auto-approves the task) logs an `issue.updated` with
+  `details.source: "comment"` (or `"auto_approval_comment"`) next to its `issue.comment_added`.
+  Only `ui-new`'s `activityToast` dropped that update, by reading `details.source`. In
+  `authenticated` mode, which server1 runs, the live-events socket strips `details` from every
+  `activity.logged` event (`server/src/realtime/live-events-ws.ts`), so the check never matched
+  and both events toasted.
+- **Problem, part 2:** nothing kept system-actor activity (`actorType: "system"`) from toasting.
+  `taskToastEligible` (`server/src/realtime/task-toast-eligibility.ts`) only asks whether the
+  viewer took part in the task, so a system change on a task the viewer had touched toasted as
+  "System updated…".
+- **Fix:** `taskActivityNeverToasts` in `task-toast-eligibility.ts` makes any system-actor
+  activity, and an `issue.updated` whose source is a comment, ineligible for every viewer.
+  `createLiveEventDelivery`'s `decorate` now also gets the event as published, and the socket
+  judges eligibility on that, so the rule sees `details` that the viewer's copy no longer has.
+  Tests in `server/src/__tests__/task-toast-eligibility.test.ts` and
+  `server/src/__tests__/live-events-toast.test.ts`; `doc/TOASTS.md` updated.
+- **Fixed** 2026-11-29 (`f4835f852`, [BRA-49](/BRA/issues/BRA-49)), not yet deployed.
+- **Left as is:** in `authenticated` mode the comment toast has no snippet, because `bodySnippet`
+  is in the `details` the socket strips (recorded separately).
+
+### 105. Agent chat: the header scrolls away, and the thread and Activity column don't scroll on their own
 
 Found 2026-11-29 ([BRA-50](/BRA/issues/BRA-50)): on an agent's chat page the whole window
 scrolled, so the header with the agent's name went off the top as you read up the thread, and the
@@ -2040,3 +2067,15 @@ cleared when you opened the task.
 - **Left as is:** status changes by others don't make a task unread (the server's rule counts
   comments from others and requests); a comment that arrives while the task is open still leaves it
   unread until the next opening (follow-up task).
+
+### 116. A comment toast has no snippet in authenticated mode
+
+Found 2026-11-29 by Ken while fixing bug 104 ([BRA-49](/BRA/issues/BRA-49)).
+
+- **Problem:** `ui-new`'s `activityToast` (`ui-new/src/lib/live-toasts.ts`) shows the start of a
+  comment from `details.bodySnippet`. In `authenticated` mode, which server1 runs, the live-events
+  socket sends `activity.logged` with only a few named fields and no `details`
+  (`server/src/realtime/live-events-ws.ts`), so a comment toast says who commented but never what.
+- **Likely fix:** have the socket add the snippet for `issue.comment_added`, the way it adds the
+  toast identity (`activityToastIdentity`): the task read check already authorizes the viewer to
+  see the task's comments. A test in `live-events-toast.test.ts`. Not started.

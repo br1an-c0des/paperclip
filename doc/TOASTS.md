@@ -33,7 +33,7 @@ not change Mine membership, task permissions, assignment, or inbox archive state
 
 | Event | Toast behavior |
 | --- | --- |
-| Task created, updated, or commented on | Requires personal task eligibility. The viewer's own activity stays quiet. |
+| Task created, updated, or commented on | Requires personal task eligibility. The viewer's own activity stays quiet. Activity by the system (actor type `system`) never toasts, and neither does the task update a comment made (`issue.updated` with `details.source` `comment` or `auto_approval_comment`): the comment's own event toasts once. |
 | Run failed, timed out, or cancelled | Requires eligibility for the persisted run's task. An event's task hint or agent identity is not sufficient. |
 | Agent error without a task, or run without a task | No live toast. Status remains available in company views. |
 | Run started or succeeded | No live toast. |
@@ -42,8 +42,10 @@ not change Mine membership, task permissions, assignment, or inbox archive state
 
 Eligibility is an additional gate, not a promise that every event produces a
 toast. Existing rules still suppress activity for the task in view and run
-outcomes already represented by the visible task/run tree. Comment-driven updates
-can be combined with their paired comment event when that metadata is available.
+outcomes already represented by the visible task/run tree. The server decides the
+system-actor and comment-update rules from the event as published, before any
+per-viewer redaction, so they hold for authenticated viewers, whose copy has no
+`details`.
 Intentional operator interruptions and workspace contention do not announce run
 failures. Duplicate terminal outcomes and failures older than five minutes (when
 timestamps are available) remain quiet. Reconnect suppression, per-category rate
