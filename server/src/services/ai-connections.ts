@@ -37,6 +37,7 @@ import {
   type AiConnectionMetadata,
   type AiManagedConnectionSummary,
   type AiConnectionAccountIdentity,
+  type AiConnectionCheckResult,
   type AiConnectionUsage,
   type CreateAiConnection,
   type AiConnectionLoginIntent,
@@ -50,6 +51,7 @@ import { logActivity } from "./activity-log.js";
 import { secretService } from "./secrets.js";
 import { probeAiConnectionUsage } from "./ai-connection-usage.js";
 import { probeAiAccountIdentity } from "./ai-account-identity.js";
+import { aiCredentialCheckSupported, checkAiCredential, type AiCredentialCheck } from "./ai-credential-check.js";
 
 /** Same human audience displayed by the existing Connections identity controls. */
 function canUseCredential(
@@ -1100,15 +1102,74 @@ export function aiConnectionService(db: Db) {
     });
   }
 
-  /** A late failure must never invalidate credentials that were refreshed or reconnected meanwhile. */
+  /**
+   * Before a run's auth failure condemns a shared connection, ask the provider
+   * whether the run's credential still signs in (bug 107). A run can be read as
+   * an auth failure when it wasn't one (bug 106), and marking the connection
+   * failed stops every agent on it. Only a Claude subscription is checked here:
+   * an API key's rejection is the provider's own answer, and the check would
+   * send it again. Returns null when no check applies (the run's credential is
+   * no longer the stored one, or the method has no check).
+   */
+  async function checkBeforeCondemning(input: {
+    companyId: string;
+    runStartedAt: Date;
+    attribution: AiConnectionAttribution & { identity: string };
+  }): Promise<AiCredentialCheck | null> {
+    const { attribution } = input;
+    const [row] = await db.select({ connection: toolConnections, grant: connectionGrants })
+      .from(connectionGrants)
+      .innerJoin(toolConnections, and(
+        eq(toolConnections.id, connectionGrants.connectionId), eq(toolConnections.companyId, connectionGrants.companyId),
+      ))
+      .where(and(
+        eq(connectionGrants.companyId, input.companyId),
+        eq(connectionGrants.id, attribution.grantId),
+        eq(connectionGrants.connectionId, attribution.connectionId),
+        eq(toolConnections.connectionPurpose, "ai"),
+      ))
+      .limit(1);
+    if (!row || row.grant.status !== "active" || row.grant.updatedAt > input.runStartedAt) return null;
+    const metadata = aiConnectionMetadataSchema.safeParse(row.connection.config.ai);
+    if (!metadata.success || metadata.data.provider !== attribution.provider || metadata.data.method !== attribution.method) return null;
+    if (metadata.data.method !== "subscription" || !aiCredentialCheckSupported(metadata.data)) return null;
+    let value: string;
+    try { value = await credential(row); } catch { return null; }
+    const generation = createHash("sha256").update(value).digest("hex").slice(0, 16);
+    if (attribution.identity !== `${row.grant.id}:${attribution.responsibleUserId ?? "shared"}:${generation}`) return null;
+    return checkAiCredential(metadata.data, value);
+  }
+
+  /**
+   * A late failure must never invalidate credentials that were refreshed or
+   * reconnected meanwhile, nor one the provider still accepts. Returns
+   * "verified" when the credential check passed and the connection was left
+   * alone, "marked" when it was marked failed, and "skipped" otherwise.
+   */
   async function markAuthenticationFailed(input: {
     companyId: string;
     runId?: string;
     agentId?: string;
     runStartedAt: Date;
     attribution: AiConnectionAttribution & { identity: string };
-  }) {
-    return withAccountHomeSecretMutationLock(undefined, input.companyId, async () => {
+  }): Promise<"verified" | "marked" | "skipped"> {
+    const check = await checkBeforeCondemning(input).catch((error) => {
+      logger.warn({ err: error, grantId: input.attribution.grantId }, "AI credential check before marking a connection failed did not run");
+      return null;
+    });
+    if (check?.outcome === "valid") {
+      logger.info({ runId: input.runId, grantId: input.attribution.grantId, code: check.code },
+        "AI connection kept: the provider still accepts the credential a failed run reported as signed out");
+      await logActivity(db, {
+        companyId: input.companyId, actorType: "system", actorId: input.runId ? "heartbeat" : "adapter_test",
+        agentId: input.agentId, runId: input.runId, action: "ai_connection.authentication_failure_not_confirmed",
+        entityType: "tool_connection", entityId: input.attribution.connectionId,
+        details: { provider: input.attribution.provider, grantId: input.attribution.grantId, credentialCheck: check.code },
+      });
+      return "verified";
+    }
+    let outcome: "marked" | "skipped" = "skipped";
+    await withAccountHomeSecretMutationLock(undefined, input.companyId, async () => {
       let recovered = false;
       await db.transaction(async (tx) => {
         const { attribution } = input;
@@ -1146,12 +1207,71 @@ export function aiConnectionService(db: Db) {
           companyId: input.companyId, actorType: "system", actorId: input.runId ? "heartbeat" : "adapter_test",
           agentId: input.agentId, runId: input.runId, action: "ai_connection.authentication_failed",
           entityType: "tool_connection", entityId: connection.id,
-          details: { provider: attribution.provider, grantId: grant.id },
+          // Which check confirmed it: "authentication_required" etc., or "not_run".
+          details: { provider: attribution.provider, grantId: grant.id, credentialCheck: check?.code ?? "not_run" },
         });
+        outcome = "marked";
       });
       if (recovered) await quotaCredentialRecovery(input.companyId, input.attribution.grantId).clear()
         .catch(error => logger.warn({ err: error, grantId: input.attribution.grantId }, "Saved failed-run credential recovery cleanup pending"));
     });
+    return outcome;
+  }
+
+  /**
+   * "Check connection" (bug 107): ask the provider whether the stored
+   * credential still signs in, even while the connection is marked failed, and
+   * on success restore it as a reconnect save does (grant active, health ok)
+   * without asking anyone to sign in again. The caller restores the runs and
+   * requests that waited on it. On failure the connection stays as it is.
+   */
+  async function checkConnection(companyId: string, userId: string, connectionId: string, grantId: string | undefined, options: {
+    canManageConnections: boolean;
+    audit?: { actorType: "user" | "agent" | "system"; actorId: string; agentId?: string | null; runId?: string | null };
+  }): Promise<AiConnectionCheckResult> {
+    const { row, metadata } = await readableAccount(companyId, userId, connectionId, grantId);
+    const { connection, grant } = row;
+    const base = { connectionId: connection.id, grantId: grant.id, checkedAt: new Date().toISOString() };
+    if (grant.kind === "user" ? grant.subjectUserId !== userId : !options.canManageConnections && grant.createdByUserId !== userId)
+      throw forbidden("Only the account owner or someone who manages connections can check this connection");
+    // Only a failed sign-in (needs_reauthorization) is restored; a revoked or
+    // expired grant, or a connection turned off, stays as it is.
+    if (!["active", "needs_reauthorization"].includes(grant.status) || !connection.enabled || connection.status !== "active"
+      || aiSubscriptionNeedsIsolatedLogin(connection.config))
+      return { ...base, status: "unavailable", restored: false, message: "Reconnect or enable this connection; it can't be checked as it is." };
+    if (!aiCredentialCheckSupported(metadata))
+      return { ...base, status: "unavailable", restored: false, message: "This sign-in method can't be checked. Reconnect it instead." };
+    const before = grant.updatedAt.getTime();
+    const value = await credential(row, 0, {
+      responsibleUserId: userId, actorType: options.audit?.actorType ?? "user", actorId: options.audit?.actorId ?? userId,
+      heartbeatRunId: options.audit?.runId ?? null,
+    });
+    const check = await checkAiCredential(metadata, value);
+    if (check.outcome !== "valid")
+      return { ...base, status: check.outcome === "invalid" ? "failed" : "error", restored: false, message: check.message };
+    const needsRestore = grant.status !== "active" || connection.healthStatus !== "ok";
+    if (!needsRestore) return { ...base, status: "ok", restored: false, message: check.message };
+    const restored = await withAccountHomeSecretMutationLock(undefined, companyId, () => db.transaction(async (tx) => {
+      const [current] = await tx.select().from(connectionGrants).where(and(
+        eq(connectionGrants.companyId, companyId), eq(connectionGrants.id, grant.id), eq(connectionGrants.connectionId, connection.id),
+      )).for("update");
+      // A reconnect, revocation or new failure meanwhile wins over this check.
+      if (!current || current.updatedAt.getTime() !== before) return false;
+      const currentValue = await aiConnectionService(tx as unknown as Db).credential({ connection, grant: current });
+      if (currentValue !== value) return false;
+      await tx.update(connectionGrants).set({ status: "active", revokedAt: null, updatedAt: new Date() })
+        .where(eq(connectionGrants.id, grant.id));
+      await tx.update(toolConnections).set({ status: "active", healthStatus: "ok", healthMessage: null, updatedAt: new Date() })
+        .where(eq(toolConnections.id, connection.id));
+      await logActivity(tx as unknown as Db, {
+        companyId, ...(options.audit ?? { actorType: "user" as const, actorId: userId }),
+        action: "ai_connection.check_restored", entityType: "tool_connection", entityId: connection.id,
+        details: { provider: metadata.provider, method: metadata.method, grantId: grant.id, credentialCheck: check.code },
+      });
+      return true;
+    }));
+    if (!restored) throw unprocessable("The connection changed while it was being checked. Check it again.");
+    return { ...base, status: "ok", restored: true, message: "The provider accepted this sign-in. The connection is working again." };
   }
   /** Refresh only the selected vaulted identity, serializing rotation and reconnect. */
   async function refreshQuotaCredential(row: Parameters<typeof credential>[0], failedValue: string, signal: AbortSignal) {
@@ -1270,5 +1390,5 @@ export function aiConnectionService(db: Db) {
       return [{ ...row, summary }];
     });
   }
-  return { list, selectDecision, selectFastResponse, selectImageGeneration, selectPromptInjectionPrevention, quotaAccounts, subscriptionAccounts: (companyId: string, userId: string) => quotaAccounts(companyId, userId, true), refreshQuotaCredential, select, credential, runtimeCredential, probeUsage, accountIdentity, save, setDefault, membership, markAuthenticationFailed };
+  return { list, selectDecision, selectFastResponse, selectImageGeneration, selectPromptInjectionPrevention, quotaAccounts, subscriptionAccounts: (companyId: string, userId: string) => quotaAccounts(companyId, userId, true), refreshQuotaCredential, select, credential, runtimeCredential, probeUsage, accountIdentity, checkConnection, save, setDefault, membership, markAuthenticationFailed };
 }

@@ -16,11 +16,11 @@ export function getConfigSchema(): AdapterConfigSchema {
         type: "select",
         default: "auto",
         options: [
-          { value: "auto", label: "Default (ACP)" },
+          { value: "auto", label: "Default (CLI)" },
           { value: "cli", label: "Claude CLI" },
           { value: "acp", label: "ACP" },
         ],
-        hint: "Default uses ACP. If ACP is unavailable, the run fails with a setup error. Choose CLI explicitly to use it.",
+        hint: "Default runs the Claude CLI (claude --print). Choose ACP to use claude-agent-acp; if ACP is unavailable, the run fails with a setup error.",
       },
       {
         key: "agentCommand",

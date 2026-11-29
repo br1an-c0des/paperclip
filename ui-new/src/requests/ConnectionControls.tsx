@@ -1,8 +1,10 @@
-import type { ConnectionIntentInteraction } from "@paperclipai/shared";
+import type { AiConnectionCheckResult, ConnectionIntentInteraction } from "@paperclipai/shared";
 import { createMutation, createQuery, useQueryClient } from "@tanstack/solid-query";
 import { ExternalLink, RotateCcw } from "lucide-solid";
 import { createEffect, createMemo, createSignal, For, Match, on, Show, Switch } from "solid-js";
+import { aiConnectionsApi } from "@/api/ai-connections";
 import { connectionIntentsApi } from "@/api/connection-intents";
+import { isCheckableConnection } from "@/connectors/connection-model";
 import { queryKeys } from "@/api/queryKeys";
 import { useCompany } from "@/lib/company";
 import { connectionsAddress } from "@/routes/legacy-model";
@@ -23,8 +25,9 @@ import type { Request } from "./request-model";
  *   adds access for the requesting agent only. Connections doesn't run the setup for this request, so the
  *   card has no draft audience (`setupAccess`) to save.
  * - An AI connection: use one of yours for the agent (`/agents/:id/connection-intents/:id/adopt`)
- *   when its sign-in needs adopting, continue with a repaired one, or set one up in Connections → AI
- *   connections.
+ *   when its sign-in needs adopting, continue with a repaired one, check a failed one with the
+ *   provider (`ai-connections/:id/check`, which continues this request when it still signs in), or
+ *   set one up in Connections → AI connections.
  * - Not now declines (`…/decline`); the agent continues without it.
  */
 
@@ -116,7 +119,22 @@ export function ConnectionControls(props: { request: Request; interaction: Conne
     onSuccess: () => props.onDone(),
     onError: fail,
   }));
-  const busy = () => complete.isPending || adopt.isPending || decline.isPending;
+  // A connection a run marked failed may still sign in: Check connection asks the provider and,
+  // if it does, restores it and continues this request (bug 107), without a new sign-in.
+  const checkable = () => {
+    const current = repair();
+    return Boolean(current && current.canReconnect && !repaired() && !adopting() && isCheckableConnection(current.connection));
+  };
+  const check = createMutation(() => ({
+    mutationFn: () => aiConnectionsApi.check(company().id, repair()!.connection.id, repair()!.connection.grantId),
+    onSuccess: (result: AiConnectionCheckResult) => {
+      if (result.status !== "ok") return setError(result.message);
+      void client.invalidateQueries({ queryKey: queryKeys.aiConnections.list(company().id) });
+      after();
+    },
+    onError: fail,
+  }));
+  const busy = () => complete.isPending || adopt.isPending || decline.isPending || check.isPending;
 
   const notNow = () => (
     <Button size="compact" variant="quiet" disabled={busy()} onClick={() => decline.mutate()}>
@@ -250,6 +268,11 @@ export function ConnectionControls(props: { request: Request; interaction: Conne
             )}
           </Match>
           <Match when={true}>
+            <Show when={checkable()}>
+              <Button size="compact" disabled={busy()} onClick={() => check.mutate()}>
+                {check.isPending ? "Checking…" : "Check connection"}
+              </Button>
+            </Show>
             <Show when={existing().length > 0 && !(ai() && repair() && !adopting())}>
               <Button
                 size="compact"

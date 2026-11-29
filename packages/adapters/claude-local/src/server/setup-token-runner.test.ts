@@ -166,6 +166,69 @@ describe("runSetupTokenLogin", () => {
     expect(fake.disposes.count).toBe(1);
   });
 
+  it("ends the run when no sign-in link appears before the prompt deadline", async () => {
+    // Bug 108: Claude Code 2.1.332 printed a link the parser did not accept, and
+    // the run sat for the full five-minute timeout with nothing logged. The
+    // prompt deadline ends it early, names the CLI version and logs a redacted
+    // tail of what the CLI printed.
+    const unparsed = [
+      "Welcome to Claude Code v9.9.9",
+      "Browser didn't open? Use the URL below to sign in (c to copy)",
+      "https://claude.ai/oauth/authorize?unrecognised-shape&state=0123456789abcdefSECRET",
+      "Paste code here if prompted",
+    ].join("\n");
+    const fake = createFakeDriver({ chunks: [unparsed] });
+    const logs: string[] = [];
+    const onPrompt = vi.fn();
+    const onNoPrompt = vi.fn();
+    const result = await runSetupTokenLogin(fake.driver, {
+      onPrompt,
+      provideCode: async () => BROWSER_CODE,
+      timeoutMs: 5000,
+      promptTimeoutMs: 20,
+      log: (line) => logs.push(line),
+      onNoPrompt,
+    });
+    expect(result).toMatchObject({ outcome: "timeout", promptSurfaced: false, promptTimedOut: true, cliVersion: "9.9.9" });
+    expect(onPrompt).not.toHaveBeenCalled();
+    expect(fake.writes).toEqual([]);
+    expect(fake.stops.count).toBe(1);
+    expect(onNoPrompt).toHaveBeenCalledTimes(1);
+    const diagnostic = onNoPrompt.mock.calls[0][0];
+    expect(diagnostic).toMatchObject({ reason: "prompt_timeout", exitCode: null, cliVersion: "9.9.9" });
+    expect(diagnostic.outputTail).toContain("https://claude.ai/oauth/authorize?[redacted]");
+    expect(diagnostic.outputTail).toContain("Paste code here if prompted");
+    expect(`${logs.join("\n")}${JSON.stringify(diagnostic)}`).not.toContain("0123456789abcdefSECRET");
+    // The log sink still gets fixed lines only.
+    expect(logs.every((line) => !line.includes("9.9.9"))).toBe(true);
+  });
+
+  it("reports the diagnostic when the CLI exits before a sign-in link appears", async () => {
+    const fake = createFakeDriver({ chunks: ["Welcome to Claude Code v2.1.332\nsomething went wrong\n"], exitCode: 1 });
+    const onNoPrompt = vi.fn();
+    const result = await runSetupTokenLogin(fake.driver, {
+      onPrompt: () => {},
+      provideCode: async () => BROWSER_CODE,
+      timeoutMs: 1000,
+      onNoPrompt,
+    });
+    expect(result).toMatchObject({ outcome: "failure", promptTimedOut: false, cliVersion: "2.1.332" });
+    expect(onNoPrompt).toHaveBeenCalledWith(expect.objectContaining({ reason: "exited", exitCode: 1 }));
+    expect(onNoPrompt.mock.calls[0][0].outputTail).toContain("something went wrong");
+  });
+
+  it("keeps waiting for the code after the prompt deadline once the link surfaced", async () => {
+    const fake = createFakeDriver({ chunks: [PROMPT_OUTPUT] });
+    const result = runSetupTokenLogin(fake.driver, {
+      onPrompt: () => {},
+      provideCode: (signal) => new Promise<string>((_resolve, reject) => signal.addEventListener("abort", () => reject(new Error("aborted")))),
+      timeoutMs: 80,
+      promptTimeoutMs: 10,
+    });
+    expect((await result).outcome).toBe("timeout");
+    expect((await result).promptTimedOut).toBe(false);
+  });
+
   it("stops the process on a cancellation", async () => {
     const fake = createFakeDriver();
     const controller = new AbortController();

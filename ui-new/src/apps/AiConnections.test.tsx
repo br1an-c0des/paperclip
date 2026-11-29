@@ -57,6 +57,7 @@ const api = vi.hoisted(() => ({
   setDefault: vi.fn(async () => ({ ok: true })),
   activeRuns: vi.fn(async () => []),
   probeUsage: vi.fn(),
+  check: vi.fn(),
 }));
 vi.mock("@/api/ai-connections", () => ({ aiConnectionsApi: api }));
 vi.mock("@/api/health", () => ({ healthApi: { get: async () => ({ status: "ok", localAiLoginSupported: true }) } }));
@@ -90,6 +91,36 @@ describe("AiConnections", () => {
 
     // Usage is offered where the provider reports it.
     expect(screen.getAllByRole("button", { name: "Usage" })).toHaveLength(1);
+  });
+
+  it("offers Check connection on a connection a run marked failed, and keeps a refusal on its row", async () => {
+    const failed = { ...list.connections[0]!, status: "needs_attention" as const };
+    api.list.mockResolvedValue({
+      ...list,
+      connections: [failed, { ...list.connections[1]!, status: "needs_attention" as const, ownerUserId: "someone-else" }, list.connections[2]!],
+    });
+    api.check.mockResolvedValueOnce({ connectionId: "c1", grantId: "g1", status: "failed", restored: false, checkedAt: "", message: "The provider rejected this sign-in. Reconnect the account." });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(() => (
+      <QueryClientProvider client={client}>
+        <AiConnections />
+      </QueryClientProvider>
+    ));
+    expect(await screen.findByText("Company Claude subscription")).toBeTruthy();
+    // Only the shared one you manage needs attention and can be checked: not someone else's
+    // personal key, not the expired one waiting on a separate sign-in.
+    const checks = screen.getAllByRole("button", { name: "Check connection" });
+    expect(checks).toHaveLength(1);
+    fireEvent.click(checks[0]!);
+    await waitFor(() => expect(api.check).toHaveBeenCalledWith("co1", "c1", "g1"));
+    expect((await screen.findByRole("alert")).textContent).toContain("The provider rejected this sign-in.");
+
+    // A working sign-in comes back and the list reloads.
+    api.check.mockResolvedValueOnce({ connectionId: "c1", grantId: "g1", status: "ok", restored: true, checkedAt: "", message: "ok", resolvedRequests: 2 });
+    api.list.mockResolvedValue(list);
+    fireEvent.click(await screen.findByRole("button", { name: "Check connection" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Check connection" })).toBeNull());
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("crowns your default and keeps a failed change on its row with Retry", async () => {

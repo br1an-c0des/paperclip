@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   parseSetupTokenPrompt,
   SETUP_TOKEN_AUTH_URLS,
+  SETUP_TOKEN_LOGIN_ENV,
   SETUP_TOKEN_PROMPT,
   SETUP_TOKEN_URL_QUERY_KEYS,
 } from "./setup-token-parse.js";
@@ -108,7 +109,8 @@ run("claude setup-token live characterization", () => {
       const result = spawnSync("python3", ["-c", PTY_HARNESS], {
         encoding: "buffer",
         maxBuffer: 8 * 1024 * 1024,
-        env: { ...process.env, STCHAR_DURATION: "40" },
+        // The server's login environment: 2.1.332 prints the full link with it.
+        env: { ...process.env, ...SETUP_TOKEN_LOGIN_ENV, STCHAR_DURATION: "40" },
       });
       if (result.error) throw result.error;
       const raw = (result.stdout ?? Buffer.alloc(0)).toString("utf8");

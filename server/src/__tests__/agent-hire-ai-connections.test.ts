@@ -295,6 +295,23 @@ describe("agent-created hires use managed AI connections", () => {
     } finally { unregisterServerAdapter(adapterType); }
   });
 
+  // Bug 113: a connection marked "Sign in again" refused every engine change with a 422, so the
+  // user couldn't switch an agent to the CLI. Runs still refuse the connection at start.
+  it("saves an engine change while the agent's unchanged connection needs reconnecting", async () => {
+    const f = await fixture("anthropic");
+    await db.insert(principalPermissionGrants).values({ companyId: f.companyId, principalType: "user", principalId: f.userId, permissionKey: "agents:configure" });
+    await db.update(toolConnections).set({ healthStatus: "error", healthMessage: "Sign in again to restore this AI connection." })
+      .where(eq(toolConnections.id, f.account.connectionId));
+    const response = await request(f.app).patch(`/api/agents/${f.agentId}`).send({ adapterConfig: { engine: "cli" } });
+    expect(response.status, JSON.stringify(response.body)).toBe(200);
+    const [saved] = await db.select().from(agents).where(eq(agents.id, f.agentId));
+    expect(saved).toMatchObject({ adapterConfig: { engine: "cli" }, runtimeConfig: { aiConnection: f.binding } });
+    // A new binding to that connection is still checked.
+    const rebound = await request(f.app).patch(`/api/agents/${f.agentId}`)
+      .send({ runtimeConfig: { aiConnection: { ...f.binding, mode: "delegated", ...f.account } } });
+    expect(rebound.status, JSON.stringify(rebound.body)).toBe(422);
+  });
+
   it("does not install a restricted shared connection through pool membership", async () => {
     const f = await fixture("openai");
     const otherOwner = `other-${f.companyId}`;

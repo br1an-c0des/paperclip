@@ -202,6 +202,22 @@ export interface AiConnectionAccountIdentity {
   errorCode?: "unsupported" | "connection_unavailable" | "authentication_required" | "permission_denied" | "rate_limited" | "provider_unavailable" | "invalid_response";
   message?: string;
 }
+/**
+ * "Check connection" (`POST :id/check`): whether the provider still accepts the
+ * stored credential. `ok` with `restored` means a connection marked failed is
+ * working again; `failed` means the provider rejected it (reconnect); `error`
+ * means the check could not tell; `unavailable` means it can't be checked.
+ */
+export interface AiConnectionCheckResult {
+  connectionId: string;
+  grantId: string;
+  status: "ok" | "failed" | "error" | "unavailable";
+  restored: boolean;
+  checkedAt: string;
+  message: string;
+  /** Requests waiting on this connection that were resolved (only when restored). */
+  resolvedRequests?: number;
+}
 export interface AiConnectionList {
   currentUserId: string;
   pools?: import("./ai-connection-router.js").AiConnectionPool[];

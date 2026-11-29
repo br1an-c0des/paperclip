@@ -9,7 +9,7 @@ type FormAgent = Pick<Agent, "adapterType" | "adapterConfig" | "runtimeConfig" |
 /** Claude Code's schema (packages/adapters/claude-local config-schema.ts), shortened. */
 const CLAUDE_SCHEMA: AdapterConfigSchema = {
   fields: [
-    { key: "engine", label: "Execution engine", type: "select", default: "auto", options: [{ value: "auto", label: "Default (ACP)" }, { value: "cli", label: "Claude CLI" }, { value: "acp", label: "ACP" }] },
+    { key: "engine", label: "Execution engine", type: "select", default: "auto", options: [{ value: "auto", label: "Default (CLI)" }, { value: "cli", label: "Claude CLI" }, { value: "acp", label: "ACP" }] },
     { key: "mode", label: "ACP session mode", type: "select", default: "persistent", options: [{ value: "persistent", label: "Persistent" }, { value: "oneshot", label: "One-shot" }], meta: { visibleWhen: { key: "engine", values: ["acp"] } } },
     { key: "stateDir", label: "ACP state directory", type: "text", meta: { visibleWhen: { key: "engine", values: ["acp"] } } },
   ],

@@ -13,7 +13,7 @@ set up for one person running Claude agents.
   as-is, one refined interface instead of experimental toggles, and no capability lost by accident
   (every one is catalogued). Stage 1 of the [build plan](ui-new/docs/build-plan.md) is complete.
 - **Make Claude runs first-class.** Agents run on the `claude_local` adapter, whose default engine is
-  ACP (`claude-agent-acp`), with `claude --print` as the CLI engine
+  the CLI (`claude --print`, since step 4b), with ACP (`claude-agent-acp`) as the opt-in engine
   ([fork/claude-local-run.md](fork/claude-local-run.md)). The plan: sealed runs, where a run gets exactly what Paperclip gives it (instructions, skills, MCP
   servers, credential, settings) and Paperclip shows what that is, with the repo's `CLAUDE.md` behind
   a switch per project; Paperclip reached through MCP instead of curl; one prompt builder we own; and

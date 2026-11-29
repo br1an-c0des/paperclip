@@ -5901,7 +5901,14 @@ export function agentRoutes(
         const configuringSetup = isAgentSetupDraft(existing);
         await validateManagedAgentBinding(req, existing.companyId, existing.id, requestedAdapterType, aiConfig, nextAiBinding,
           (patchData.defaultEnvironmentId !== undefined ? patchData.defaultEnvironmentId : existing.defaultEnvironmentId) as string | null,
-          !configuringSetup && (!runtimeSettings || changed) ? "legacy" : "none", configuringSetup, Boolean(runtimeSettings));
+          !configuringSetup && (!runtimeSettings || changed) ? "legacy" : "none", configuringSetup, Boolean(runtimeSettings))
+          .catch((error: unknown) => {
+            // The agent keeps its connection, and that connection needs reconnecting. Saving
+            // other settings (an engine, a model) must not wait on it: runs still refuse the
+            // connection when they start, and a new binding is still checked (bug 113).
+            if (!changed && error instanceof HttpError && asRecord(error.details)?.code === "ai_connection_unavailable") return undefined;
+            throw error;
+          });
       }
     }
     if (requestedRuntimeConfig) patchData.runtimeConfig = requestedRuntimeConfig;

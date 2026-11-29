@@ -369,16 +369,23 @@ FROM base AS production
 ARG USER_UID=1000
 ARG USER_GID=1000
 # Refreshes the tool layer below when it changes (CI stamps an ISO week, so
-# the @latest CLI tools advance weekly). Without it the cached layer would
+# the @latest CLI tools advance weekly; Claude Code is pinned below). Without it the cached layer would
 # freeze the tools until an unrelated cache bust.
 ARG CLI_TOOLS_CACHE_EPOCH=""
+# Claude Code is pinned, not @latest: the subscription sign-in reads the
+# interactive `claude setup-token` screen, and 2.1.332 changed its sign-in link
+# without notice (bug 108). Before bumping this, run the live check against the
+# new version (RUN_CLAUDE_SETUP_TOKEN_CHARACTERIZATION=1, in
+# packages/adapters/claude-local/src/server/setup-token-characterization.test.ts)
+# and compare its output with setup-token-parse.ts. Agent runs use this CLI too.
+ARG CLAUDE_CODE_VERSION=2.1.332
 WORKDIR /app
 # Tool and OS layer BEFORE the app copy: it references nothing from /app, and
 # the app copy changes on every commit — ordered the other way around, this
 # (the single most expensive layer: four CLI toolchains + apt, per arch) can
 # never hit the layer cache and rebuilds on every build.
 RUN echo "cli-tools-epoch: ${CLI_TOOLS_CACHE_EPOCH}" \
-  && npm install --global --omit=dev @anthropic-ai/claude-code@latest @openai/codex@latest opencode-ai @google/gemini-cli@latest @moonshot-ai/kimi-code@latest \
+  && npm install --global --omit=dev "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" @openai/codex@latest opencode-ai @google/gemini-cli@latest @moonshot-ai/kimi-code@latest \
   && apt-get update \
   && apt-get install -y --no-install-recommends openssh-client jq \
   && rm -rf /var/lib/apt/lists/* \

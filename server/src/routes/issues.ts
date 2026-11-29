@@ -11,7 +11,7 @@ import { notifyChatInboundWakeNotices } from "../services/chat-inbound-wake-noti
 import { completeIssueCommentReceipt } from "../services/issue-comment-receipt.js";
 import { readInboxMine } from "../services/inbox-mine-read.js";
 import { subscribeCompanyLiveEvents } from "../services/live-events.js";
-import { INBOX_MINE_ISSUE_STATUS_FILTER, latestFailedRunsByAgent } from "@paperclipai/shared";
+import { INBOX_MINE_ISSUE_STATUS_FILTER, isAgentStatusInvokable, latestFailedRunsByAgent } from "@paperclipai/shared";
 import { getHeartbeatRunReadDecisions, redactHeartbeatRunListRow } from "../services/heartbeat-run-privacy.js";
 import { taskInterruptionPresentation, taskInterruptionPresentations, taskRetryRefusal } from "../services/task-interruption-presentation.js";
 import { parseObject } from "../adapters/utils.js";
@@ -23,7 +23,7 @@ import { activityService } from "../services/activity.js";
 import { listIssueNavigationState, listIssueSummaries } from "../services/issue-summaries.js";
 import { listIssueStatusBlockerAttention } from "../services/issue-status-presentation.js";
 import { assertNoCaseHandoffMutation } from "../services/heartbeat/case-handoff-lifecycle.js";
-import { assertHandedOffRunTaskOwnership } from "../run-task-ownership.js";
+import { assertHandedOffRunTaskOwnership, recordLegacyAgentSelfHandoff } from "../run-task-ownership.js";
 import { recordNativeHumanSelfHandoff } from "../services/native-runtime/native-human-self-handoff.js";
 import { recordChildTaskRead } from "../services/native-runtime/native-child-completion-delivery.js";
 import { recordCompletedHandoffRead } from "../services/chat-completion-delivery.js";
@@ -2094,7 +2094,8 @@ const INVALID_AGENT_IN_REVIEW_DISPOSITION_MESSAGE =
   "invalid_issue_disposition: Agent-authored updates that move an issue to in_review must include a real review path. " +
   "This request would leave the issue in_review without anyone or anything owning the next action. " +
   "Keep working instead of moving to review, create a request_confirmation or ask_user_questions interaction, " +
-  "link or request a pending approval, assign a human reviewer with assigneeUserId, set a typed executionState.currentParticipant through an execution policy, " +
+  "link or request a pending approval, assign a human reviewer with assigneeUserId, assign another agent to review it with assigneeAgentId " +
+  "(in the same update; that agent is woken for it), set a typed executionState.currentParticipant through an execution policy, " +
   "or schedule an issue monitor for an external review/check. After creating one of those review paths, retry the status update.";
 
 function executionPrincipalsEqual(
@@ -5002,6 +5003,21 @@ export function issueRoutes(
     )
       return null;
 
+    // Handing the task to another agent to review is a real review path (bug 110):
+    // that agent owns the next action, and the reassignment wakes it. Not
+    // self-review: the reviewer must be a different agent than the author, newly
+    // assigned by this update, in the task's company and able to run.
+    const nextAssigneeAgentId = input.updateFields.assigneeAgentId;
+    if (
+      typeof nextAssigneeAgentId === "string" &&
+      nextAssigneeAgentId !== input.existing.assigneeAgentId &&
+      nextAssigneeAgentId !== input.actorAgentId
+    ) {
+      const reviewer = await agentsSvc.getById(nextAssigneeAgentId);
+      if (reviewer && reviewer.companyId === input.existing.companyId &&
+          isAgentStatusInvokable(reviewer.status)) return null;
+    }
+
     const nextExecutionState =
       input.updateFields.executionState === undefined
         ? input.existing.executionState
@@ -5038,6 +5054,7 @@ export function issueRoutes(
         "pending_issue_thread_interaction",
         "linked_pending_approval",
         "human_assignee_user_id",
+        "agent_reviewer_assignee",
         "typed_execution_state_current_participant",
         "scheduled_issue_monitor",
       ],
@@ -6043,7 +6060,8 @@ export function issueRoutes(
       return false;
     }
     if (req.actor.source === "agent_jwt" && req.actor.runId &&
-        issue.assigneeAgentId === null && issue.assigneeUserId) {
+        ((issue.assigneeAgentId === null && issue.assigneeUserId) ||
+          (issue.assigneeAgentId !== null && issue.assigneeAgentId !== actorAgentId))) {
       const run = await heartbeat.getRun(req.actor.runId);
       if (run?.agentId === actorAgentId) assertHandedOffRunTaskOwnership(run, issue);
     }
@@ -15953,17 +15971,36 @@ export function issueRoutes(
         // the execution lock, the native tool binding and finalizer stop acting
         // for a task the run no longer owns, and later REST mutations from the
         // outgoing run are rejected (assertHandedOffRunTaskOwnership).
-        const isHumanSelfHandoff =
+        const isOwnRunSelfHandoff =
           req.actor.type === "agent" &&
           req.actor.source === "agent_jwt" &&
-          nextAssigneeAgentId === null &&
-          typeof nextAssigneeUserId === "string" &&
           req.actor.agentId === existing.assigneeAgentId &&
-          (runToStopForReassignment?.runtimeMode === "legacy" || runToStopForReassignment?.runtimeMode === "native") &&
-          runToStopForReassignment.id === req.actor.runId &&
+          !!runToStopForReassignment && runToStopForReassignment.id === req.actor.runId &&
           runToStopForReassignment.agentId === req.actor.agentId &&
           runToStopForReassignment.companyId === existing.companyId &&
           runToStopForReassignment.contextSnapshot?.issueId === existing.id;
+        const isHumanSelfHandoff =
+          isOwnRunSelfHandoff &&
+          nextAssigneeAgentId === null &&
+          typeof nextAssigneeUserId === "string" &&
+          (runToStopForReassignment?.runtimeMode === "legacy" || runToStopForReassignment?.runtimeMode === "native");
+        // Bug 111: a legacy run handing its own task to another agent (for review,
+        // or to carry on) finishes its turn the same way instead of being cancelled
+        // mid-request. The reassignment clears the task's execution lock; the new
+        // assignee's wake is admitted behind this run while it is still live and
+        // promoted when it ends, so the two never run the task at once. The
+        // hand-off is recorded on the run first, so the run's later mutations of
+        // the task are refused (assertHandedOffRunTaskOwnership); a run that can
+        // no longer record it is stopped as before. Native (Runner) runs keep the
+        // verified stop: their terminal fence only knows hand-offs to a person.
+        const isAgentSelfHandoff =
+          isOwnRunSelfHandoff &&
+          typeof nextAssigneeAgentId === "string" &&
+          nextAssigneeAgentId !== req.actor.agentId &&
+          nextAssigneeUserId === null &&
+          runToStopForReassignment?.runtimeMode === "legacy" &&
+          await recordLegacyAgentSelfHandoff(db, { companyId: existing.companyId, runId: runToStopForReassignment.id,
+            agentId: runToStopForReassignment.agentId, issueId: existing.id, assigneeAgentId: nextAssigneeAgentId });
         // Record the native hand-off on the run before the task changes, so the
         // run's terminal fence accepts the task it gave away. A failed update
         // leaves the record unused: the fence also requires the person to own it.
@@ -15977,7 +16014,7 @@ export function issueRoutes(
             runId: runToStopForReassignment.id,
           });
         }
-        if (runToStopForReassignment && !isHumanSelfHandoff) {
+        if (runToStopForReassignment && !isHumanSelfHandoff && !isAgentSelfHandoff) {
           let cancelled: Awaited<ReturnType<typeof heartbeat.cancelRun>> = null;
           try {
             cancelled = await heartbeat.cancelRun(

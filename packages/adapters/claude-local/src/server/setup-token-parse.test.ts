@@ -10,8 +10,10 @@ import {
   SETUP_TOKEN_PROMPT,
   SETUP_TOKEN_REDIRECT_URI,
   SETUP_TOKEN_URL_QUERY_KEYS,
+  parseSetupTokenCliVersion,
   parseSetupTokenCredential,
   parseSetupTokenPrompt,
+  redactSetupTokenOutputTail,
 } from "./setup-token-parse.js";
 
 const fixturesDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "__fixtures__");
@@ -445,17 +447,83 @@ describe("parseSetupTokenPrompt", () => {
     expect(result?.prompt).toBe(SETUP_TOKEN_PROMPT);
   });
 
-  it("returns null when an unrelated line sits after the URL block", () => {
-    // A non-blank line that is neither the prompt nor a repeat of the URL breaks
-    // the bind, so a stray value between the URL and the prompt cannot pass.
+  it("skips a few short hint lines between the URL block and the prompt", () => {
+    // A new CLI version can add a hint line or two between the link and the
+    // prompt (2.1.291 added one). A short line of words that holds no URL and no
+    // token-like value is layout, so the parser steps over it.
     const text = [
       "Browser didn't open? Use the url below to sign in (c to copy)",
       CLAUDE_COM_URL,
       CLAUDE_COM_URL,
       "an unrelated line",
+      chaSpaced(["Press", "Esc", "to", "cancel"]),
       "Paste code here if prompted >",
     ].join("\n");
+    expect(parseSetupTokenPrompt(text)?.url).toBe(CLAUDE_COM_URL);
+  });
+
+  it("returns null when more than three lines sit between the URL and the prompt", () => {
+    const text = [PREAMBLE_LINE, CLAUDE_COM_URL, "one hint line", "two hint lines", "three hint lines", "four hint lines", PROMPT_LINE].join("\n");
     expect(parseSetupTokenPrompt(text)).toBeNull();
+  });
+
+  it("returns null when another URL sits between the URL and the prompt", () => {
+    const text = [PREAMBLE_LINE, CLAUDE_COM_URL, "or open https://example.com/x instead", PROMPT_LINE].join("\n");
+    expect(parseSetupTokenPrompt(text)).toBeNull();
+  });
+
+  it("returns null when a token-like value sits between the URL and the prompt", () => {
+    const text = [PREAMBLE_LINE, CLAUDE_COM_URL, "your code is abcdefghijklmnopqrstuvwx", PROMPT_LINE].join("\n");
+    expect(parseSetupTokenPrompt(text)).toBeNull();
+  });
+
+  describe("Claude Code 2.1.332 (real PTY captures, PKCE values redacted)", () => {
+    // Captured 2026-11-29 from `claude setup-token` 2.1.332 under the server's
+    // python PTY bridge (80 columns, fresh CLAUDE_CONFIG_DIR, BROWSER=true). The
+    // code_challenge and state values are replaced with same-length fakes.
+    const FIXTURE_CHALLENGE = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
+
+    it("reads the compact sign-in link 2.1.332 prints by default", () => {
+      // 2.1.332 shortens the link to `claude.ai/oauth/authorize?<flags><challenge>`.
+      // The parser before bug 108 rejected it, so the sign-in never showed a link.
+      const result = parseSetupTokenPrompt(readFixture("setup-token-2.1.332-compact.pty.txt"));
+      expect(result).toEqual({
+        url: `https://claude.ai/oauth/authorize?I${FIXTURE_CHALLENGE}`,
+        prompt: SETUP_TOKEN_PROMPT,
+      });
+    });
+
+    it("reads the full sign-in link 2.1.332 prints with CLAUDE_CODE_FULL_SIGN_IN_LINK", () => {
+      const result = parseSetupTokenPrompt(readFixture("setup-token-2.1.332-full-link.pty.txt"));
+      expect(result?.prompt).toBe(SETUP_TOKEN_PROMPT);
+      const url = new URL(result!.url);
+      expect(`${url.origin}${url.pathname}`).toBe("https://claude.com/cai/oauth/authorize");
+      expect([...url.searchParams.keys()].sort()).toEqual([...SETUP_TOKEN_URL_QUERY_KEYS].sort());
+      expect(url.searchParams.get("code_challenge")).toBe(FIXTURE_CHALLENGE);
+      expect(url.searchParams.get("redirect_uri")).toBe(SETUP_TOKEN_REDIRECT_URI);
+    });
+
+    it("accepts a compact link with other scope flags", () => {
+      // Flag "M" = 12: client 0, user:inference (8) and user:profile (4).
+      const url = `https://claude.ai/oauth/authorize?M${FIXTURE_CHALLENGE}`;
+      expect(parseSetupTokenPrompt(completeOutput(url))?.url).toBe(url);
+    });
+
+    it.each([
+      ["another host", `https://claude.com/oauth/authorize?I${FIXTURE_CHALLENGE}`],
+      ["the console origin", `https://platform.claude.com/oauth/authorize?I${FIXTURE_CHALLENGE}`],
+      ["a look-alike host", `https://claude.ai.example.com/oauth/authorize?I${FIXTURE_CHALLENGE}`],
+      ["a short challenge", `https://claude.ai/oauth/authorize?I${FIXTURE_CHALLENGE.slice(1)}`],
+      ["no flags", `https://claude.ai/oauth/authorize?${FIXTURE_CHALLENGE}`],
+      ["three flag characters", `https://claude.ai/oauth/authorize?AAI${FIXTURE_CHALLENGE}`],
+      ["another client's flag", `https://claude.ai/oauth/authorize?J${FIXTURE_CHALLENGE}`],
+      ["no user:inference scope", `https://claude.ai/oauth/authorize?E${FIXTURE_CHALLENGE}`],
+      ["an added parameter", `https://claude.ai/oauth/authorize?I${FIXTURE_CHALLENGE}&redirect_uri=https%3A%2F%2Fevil.example`],
+      ["a fragment", `https://claude.ai/oauth/authorize?I${FIXTURE_CHALLENGE}#x`],
+      ["a port", `https://claude.ai:443/oauth/authorize?I${FIXTURE_CHALLENGE}`],
+    ])("rejects a compact link with %s", (_name, url) => {
+      expect(parseSetupTokenPrompt(completeOutput(url))).toBeNull();
+    });
   });
 
   it("keeps its contract in sync with the characterization fixture", () => {
@@ -692,5 +760,41 @@ describe("parseSetupTokenCredential", () => {
     expect(fixture).toContain(SETUP_TOKEN_BEFORE_ANCHOR);
     expect(fixture).toContain(SETUP_TOKEN_AFTER_ANCHOR);
     expect(fixture).toContain(SETUP_TOKEN_PREFIX);
+  });
+});
+
+describe("setup-token diagnostics", () => {
+  it("reads the Claude Code version from the welcome banner", () => {
+    expect(parseSetupTokenCliVersion(readFixture("setup-token-2.1.332-compact.pty.txt"))).toBe("2.1.332");
+    expect(parseSetupTokenCliVersion("Welcome to Claude Code v2.1.205\n")).toBe("2.1.205");
+    expect(parseSetupTokenCliVersion("no banner yet")).toBeNull();
+  });
+
+  it("renders a short tail with no URL query, code or token", () => {
+    const text = [
+      "\x1b[38;5;174mWelcome\x1b[9Gto\x1b[12GClaude\x1b[19GCode\x1b[24Gv2.1.332\x1b[39m",
+      "*", "\u2722", "\u2722", "",
+      PREAMBLE_LINE,
+      osc8Hyperlink(CLAUDE_COM_URL, CLAUDE_COM_URL.slice(0, 70)),
+      "OAuth error: code ac_0aB1cD2eF3gH4iJ5kL6mN7oP8qR9sT rejected",
+      `token ${FULL_TOKEN}`,
+    ].join("\r\r\n");
+    const tail = redactSetupTokenOutputTail(text);
+    expect(tail).toContain("Welcome to Claude Code v2.1.332");
+    expect(tail).toContain("https://claude.com/cai/oauth/authorize?[redacted]");
+    expect(tail).not.toContain(CODE_CHALLENGE);
+    expect(tail).not.toContain(STATE);
+    expect(tail).not.toContain(CODE);
+    expect(tail).not.toContain("sk-ant-");
+    expect(tail).not.toContain("\x1b");
+    // Spinner frames are dropped.
+    expect(tail).not.toContain("\u2722");
+  });
+
+  it("keeps only the last characters", () => {
+    const tail = redactSetupTokenOutputTail(Array.from({ length: 200 }, (_, i) => `line number ${i}`).join("\n"), 120);
+    expect(tail.length).toBeLessThanOrEqual(121);
+    expect(tail).toContain("line number 199");
+    expect(tail).not.toContain("line number 1 ");
   });
 });
