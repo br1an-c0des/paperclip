@@ -5,10 +5,28 @@ import { touchedByUserCondition } from "../services/issue-participation.js";
 
 const TASK_ACTIONS = new Set(["issue.created", "issue.updated", "issue.comment_added"]);
 const RUN_STATUSES = new Set(["failed", "timed_out", "cancelled"]);
+// Task updates a comment made as it was posted. The comment's own event toasts for them.
+const COMMENT_UPDATE_SOURCES = new Set(["comment", "auto_approval_comment"]);
 
-/** Relevance only: the caller must authorize the event before invoking this. */
+/**
+ * Task activity that never toasts, whoever is watching: anything the system did, and an update
+ * that came with a comment. Reads `details`, so give it the event as logged, not the copy a
+ * viewer receives (authenticated viewers get one without `details`).
+ */
+export function taskActivityNeverToasts(event: LiveEvent): boolean {
+  if (event.type !== "activity.logged") return false;
+  const { payload } = event;
+  if (payload.actorType === "system") return true;
+  const details = payload.details && typeof payload.details === "object" ? payload.details as Record<string, unknown> : null;
+  return payload.action === "issue.updated" && COMMENT_UPDATE_SOURCES.has(String(details?.source));
+}
+
+/**
+ * Relevance only: the caller must authorize the event before invoking this. Pass the event as
+ * published, since the rules in `taskActivityNeverToasts` read its `details`.
+ */
 export async function taskToastEligible(db: Db, event: LiveEvent, userId: string | null): Promise<boolean> {
-  if (!userId) return false;
+  if (!userId || taskActivityNeverToasts(event)) return false;
   const { payload, companyId } = event;
   let issueId: string | null = null;
   if (event.type === "activity.logged" && payload.entityType === "issue" && TASK_ACTIONS.has(String(payload.action))) {

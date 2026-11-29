@@ -31,7 +31,8 @@ interface Socket {
 export function createLiveEventDelivery(input: {
   socket: Socket;
   authorize(event: LiveEvent, reads: LiveDeliveryReads): Promise<LiveEvent | null>;
-  decorate(event: LiveEvent): Promise<LiveEvent>;
+  /** Adds per-viewer fields to an authorized event; `original` is the event as published. */
+  decorate(event: LiveEvent, original: LiveEvent): Promise<LiveEvent>;
   onError(error: unknown): void;
 }) {
   const { socket } = input;
@@ -131,7 +132,7 @@ export function createLiveEventDelivery(input: {
           const visible = await input.authorize(item.event, readsFor(item.seq));
           if (!visible || item.epoch !== epoch || !wants(item.event) || !isOpen()) continue;
           const decorated = transcript(visible) || visible.type === "heartbeat.run.activity"
-            ? visible : await input.decorate(visible);
+            ? visible : await input.decorate(visible, item.event);
           if (item.epoch !== epoch || !wants(item.event) || !isOpen()) continue;
           const encoded = JSON.stringify(decorated);
           const bytes = Buffer.byteLength(encoded);

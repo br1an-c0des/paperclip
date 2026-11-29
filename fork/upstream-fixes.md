@@ -145,6 +145,7 @@ Open bugs are also tasks in the paperclip fork project, labelled `bug`, each tit
 | 101 | [A task that has run can't be deleted](#101-a-task-that-has-run-cant-be-deleted) | fixed (`fec22ee0f7`, deployed 2026-11-26) | `fix/task-delete-references` | | 2026-11-26 | | 2026-11-26 |
 | 102 | [An approved permission request that didn't run gives no sign of it](#102-an-approved-permission-request-that-didnt-run-gives-no-sign-of-it) | fixed (`fec22ee0f7`, deployed 2026-11-26) | `fix/task-delete-references` | | 2026-11-26 | | 2026-11-26 |
 | 103 | [`paperclip_create_task` refuses a parent given as an identifier, with a bare "Validation error"](#103-paperclip_create_task-refuses-a-parent-given-as-an-identifier-with-a-bare-validation-error) | candidate | | | 2026-11-26 | | |
+| 104 | [A comment on a task toasts twice, and system changes toast](#104-a-comment-on-a-task-toasts-twice-and-system-changes-toast) | candidate (fixed on `BRA-49-commenting-on-a-task-sends-two-notifications-system-changes-shouldn-t-notify`, not merged) | `BRA-49-commenting-on-a-task-sends-two-notifications-system-changes-shouldn-t-notify` | | 2026-11-27 | | |
 
 Entries 34–39 were the build plan's stage 2a list until Nov 16, 2026 (2a-1 to 2a-6). Its 2a-7, the
 plugin SDK link on Windows, is entry 4.
@@ -1863,3 +1864,28 @@ UUID worked.
   `taskId` paths already allow), for both create and update; and have `errorFromResponse` add the
   first validation issue's path and message to the tool error. A test for each in the MCP catalog
   tests.
+
+### 104. A comment on a task toasts twice, and system changes toast
+
+Found 2026-11-27 on server1 ([BRA-49](/BRA/issues/BRA-49)): a comment on a task raised two
+toasts, one for the comment and one for an update, and changes the system made (reopening a task
+for a deferred comment wake, the ownership reconciler, recovery) raised "System updated…" toasts.
+
+- **Problem, part 1:** a comment that changes the task (`PATCH /issues/:id` with a `comment`,
+  which is how `paperclip_finish`, `paperclip_block` and `paperclip_update_task` post their
+  summaries, or a comment that reopens or auto-approves the task) logs an `issue.updated` with
+  `details.source: "comment"` (or `"auto_approval_comment"`) next to its `issue.comment_added`.
+  Only `ui-new`'s `activityToast` dropped that update, by reading `details.source`. In
+  `authenticated` mode, which server1 runs, the live-events socket strips `details` from every
+  `activity.logged` event (`server/src/realtime/live-events-ws.ts`), so the check never matched
+  and both events toasted.
+- **Problem, part 2:** nothing kept system-actor activity (`actorType: "system"`) from toasting.
+  `taskToastEligible` (`server/src/realtime/task-toast-eligibility.ts`) only asks whether the
+  viewer took part in the task, so a system change on a task the viewer had touched toasted as
+  "System updated…".
+- **Fix:** `taskActivityNeverToasts` in `task-toast-eligibility.ts` makes any system-actor
+  activity, and an `issue.updated` whose source is a comment, ineligible for every viewer.
+  `createLiveEventDelivery`'s `decorate` now also gets the event as published, and the socket
+  judges eligibility on that, so the rule sees `details` that the viewer's copy no longer has.
+  Tests in `server/src/__tests__/task-toast-eligibility.test.ts` and
+  `server/src/__tests__/live-events-toast.test.ts`; `doc/TOASTS.md` updated.
