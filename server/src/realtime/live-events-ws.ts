@@ -396,10 +396,11 @@ export function setupLiveEventsWebSocketServer(
       if (!payload || typeof payload !== "object" || Array.isArray(payload) || !("prpEvent" in payload)) return visible;
       return redactRunEvent(visible, reads);
     },
-      decorate: async visible => {
+      decorate: async (visible, original) => {
         let toastEligible = false;
         try {
-          toastEligible = await taskToastEligible(db, visible,
+          // The published event, because the viewer's copy may have lost the details eligibility reads.
+          toastEligible = await taskToastEligible(db, original,
             context.actor.type === "board" ? context.actor.userId ?? null : null);
         } catch (err) { logger.warn({ err, companyId: context.companyId }, "task toast eligibility failed"); }
         return { ...visible, toastEligible };

@@ -234,6 +234,33 @@ describe("authenticated activity notifications", () => {
     }
   });
 
+  it("judges eligibility on the published event, whose details an authenticated viewer doesn't get", async () => {
+    const server = createServer();
+    setupLiveEventsWebSocketServer(server, database() as never, {
+      deploymentMode: "authenticated",
+      resolveCloudActor: async () => ({ userId: "alice", companyIds: ["company"] }),
+    });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const socket = new WebSocket(`ws://127.0.0.1:${(server.address() as { port: number }).port}/api/companies/company/events/ws`);
+    try {
+      await once(socket, "open");
+      const delivery = once(socket, "message");
+      publishLiveEvent({ companyId: "company", type: "activity.logged", payload: {
+        action: "issue.updated", entityType: "issue", entityId: "visible", actorType: "agent", actorId: "agent",
+        details: { status: "done", source: "comment" },
+      } });
+      const [data] = await delivery;
+      expect(JSON.parse(data.toString()).payload).not.toHaveProperty("details");
+      expect(taskToastEligible).toHaveBeenLastCalledWith(expect.anything(),
+        expect.objectContaining({ payload: expect.objectContaining({ details: { status: "done", source: "comment" } }) }), "alice");
+    } finally {
+      socket.terminate();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      vi.mocked(taskToastEligible).mockReset().mockResolvedValue(false);
+    }
+  });
+
   it.each(["authenticated", "local_trusted"] as const)("keeps task and actor identity for %s without exposing hidden tasks or copying private details", async (deploymentMode) => {
     const server = createServer();
     setupLiveEventsWebSocketServer(server, database() as never, { deploymentMode,

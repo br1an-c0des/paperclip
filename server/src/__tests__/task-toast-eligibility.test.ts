@@ -3,10 +3,44 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { activityLog, agents, companies, createDb, heartbeatRuns, issueComments, issues } from "@paperclipai/db";
 import type { LiveEvent } from "@paperclipai/shared";
-import { taskToastEligible } from "../realtime/task-toast-eligibility.js";
+import { taskActivityNeverToasts, taskToastEligible } from "../realtime/task-toast-eligibility.js";
 import { getEmbeddedPostgresTestSupport, startEmbeddedPostgresTestDatabase } from "./helpers/embedded-postgres.js";
 
 const support = await getEmbeddedPostgresTestSupport();
+
+describe("task activity that never toasts", () => {
+  const activity = (payload: Record<string, unknown>): LiveEvent =>
+    ({ id: 1, companyId: "company", type: "activity.logged", createdAt: new Date().toISOString(),
+      payload: { entityType: "issue", entityId: "task", ...payload } });
+  // A database that fails the test if eligibility reaches it.
+  const noDb = new Proxy({}, { get: () => { throw new Error("eligibility should not read the database"); } }) as never;
+
+  it("drops every system-actor task activity, before reading relevance", async () => {
+    for (const action of ["issue.created", "issue.updated", "issue.comment_added"]) {
+      const event = activity({ action, actorType: "system", actorId: "heartbeat",
+        details: { status: "todo", reopened: true, source: "deferred_comment_wake" } });
+      expect(taskActivityNeverToasts(event)).toBe(true);
+      expect(await taskToastEligible(noDb, event, "alice")).toBe(false);
+    }
+  });
+  it("drops the update a comment made, so the comment toasts once", async () => {
+    for (const source of ["comment", "auto_approval_comment"]) {
+      const event = activity({ action: "issue.updated", actorType: "agent", actorId: "agent",
+        details: { status: "done", source } });
+      expect(taskActivityNeverToasts(event)).toBe(true);
+      expect(await taskToastEligible(noDb, event, "alice")).toBe(false);
+    }
+  });
+  it("keeps the comment itself and updates made without one", () => {
+    expect(taskActivityNeverToasts(activity({ action: "issue.comment_added", actorType: "agent", actorId: "agent",
+      details: { commentId: "comment", reopened: true, source: "comment" } }))).toBe(false);
+    expect(taskActivityNeverToasts(activity({ action: "issue.updated", actorType: "user", actorId: "bob",
+      details: { status: "done" } }))).toBe(false);
+    expect(taskActivityNeverToasts(activity({ action: "issue.updated", actorType: "agent", actorId: "agent" }))).toBe(false);
+    expect(taskActivityNeverToasts({ ...activity({}), type: "heartbeat.run.status",
+      payload: { runId: "run", status: "failed" } })).toBe(false);
+  });
+});
 describe.skipIf(!support.supported)("personal task toast eligibility (persisted data)", () => {
   let temp: Awaited<ReturnType<typeof startEmbeddedPostgresTestDatabase>>;
   let db: ReturnType<typeof createDb>;
