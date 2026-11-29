@@ -1,8 +1,12 @@
 import type { Issue } from "@paperclipai/shared";
 import { useLocation, useSearchParams } from "@solidjs/router";
 import { Activity, FileText, FolderGit2, Layers, Play, Puzzle } from "lucide-solid";
+import { createQuery } from "@tanstack/solid-query";
 import { createEffect, createMemo, For, Match, on, Show, Switch, type JSX } from "solid-js";
+import { issuesApi } from "@/api/issues";
+import { queryKeys } from "@/api/queryKeys";
 import { viewport } from "@/layout/breakpoints";
+import { useMarkReadOnOpen } from "./mark-read";
 import { TaskActivity } from "./TaskActivity";
 import { TaskDetails } from "./TaskDetails";
 import { TaskFiles } from "./TaskFiles";
@@ -35,6 +39,8 @@ import "./TaskSections.css";
  *
  * With cases on (`enableCases`), a task that's in a case gets a Case section after Details
  * (board C1, src/cases/CaseSection.tsx).
+ *
+ * Opening a task here marks it read for you (mark-read.ts), wherever it opens.
  *
  * A link into the task (`#comment-<id>`, `#document-<key>`; task-anchor.ts) opens the section it
  * points into: Activity scrolls to the comment, Docs and files opens the document.
@@ -97,6 +103,14 @@ export function TaskSections(props: {
   const section = (): TaskSection | "plugin" => (pluginSection() ? "plugin" : split() && requested() === "details" ? "activity" : requested());
   const choose = (next: string) => setParams({ section: next === "details" ? undefined : next }, { replace: true });
   const rail = () => SECTIONS.filter((entry) => offered(entry.id) && !(split() && entry.id === "details"));
+
+  // The task as Details reads it (the same query), to mark it read once it has loaded.
+  const task = createQuery(() => ({
+    queryKey: queryKeys.issues.detail(props.taskId),
+    queryFn: ({ signal }) => issuesApi.get(props.taskId, signal),
+    initialData: props.initial,
+  }));
+  useMarkReadOnOpen(() => (task.data?.id === props.taskId ? task.data : undefined));
 
   // A link into the task opens the section it points into, when it arrives or another task opens.
   const anchor = createMemo(() => parseTaskAnchor(location.hash));
