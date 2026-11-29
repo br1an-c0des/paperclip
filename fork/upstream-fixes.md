@@ -154,6 +154,7 @@ Open bugs are also tasks in the paperclip fork project, labelled `bug`, each tit
 | 112 | [The agent page labels an unset engine "Default (ACP)"; runs use the CLI](#112-the-agent-page-labels-an-unset-engine-default-acp-runs-use-the-cli) | fixed (`feee453263`, deployed 2026-11-29) | `fix/engine-default` | | 2026-11-29 | | 2026-11-29 |
 | 113 | [An engine change is refused while the agent's connection needs reconnecting](#113-an-engine-change-is-refused-while-the-agents-connection-needs-reconnecting) | fixed (`feee453263`, deployed 2026-11-29) | `fix/engine-default` | | 2026-11-29 | | 2026-11-29 |
 | 114 | [Core tests fail inside an agent run on server1](#114-core-tests-fail-inside-an-agent-run-on-server1) | candidate |  | | 2026-11-29 | | |
+| 115 | [Opening a task in ui-new doesn't mark it read](#115-opening-a-task-in-ui-new-doesnt-mark-it-read) | fixed (`e0cd29de5`) | `BRA-48-recent-tasks-the-read-dot-doesn-t-behave-as-expected` | | 2026-11-29 | | 2026-11-29 |
 
 Entries 34–39 were the build plan's stage 2a list until Nov 16, 2026 (2a-1 to 2a-6). Its 2a-7, the
 plugin SDK link on Windows, is entry 4.
@@ -1995,3 +1996,19 @@ libraries, neither of which is in the image. She merged anyway and said so.
   less when an agent merges.
 - **Likely fix:** find what those files read from the machine and isolate it, or give agent runs a
   documented subset of checks that works there. Not started.
+
+### 115. Opening a task in ui-new doesn't mark it read
+
+Found 2026-11-29 ([BRA-48](/BRA/issues/BRA-48)): the unread dot on the nav's Recent tasks never
+cleared when you opened the task.
+
+- **Problem:** the old UI's task page marked a task read on open (`IssueDetail.tsx`
+  `markIssueRead`, at `upstream-freeze`); ui-new never ported that step, so only the Inbox marked
+  tasks read. The nav's dot and the Inbox share the server's rule (`unreadForUserCondition`), so
+  the two agreed; nothing told the server a task had been opened.
+- **Fix:** `useMarkReadOnOpen` (`ui-new/src/tasks/mark-read.ts`), called from `TaskSections.tsx`,
+  sends `POST /issues/:id/read` once per opening (not for chats) and refreshes the Inbox lists, nav
+  badges and recent-task summaries. Test in `ui-new/src/layout/RecentTasks.read.test.tsx`.
+- **Left as is:** status changes by others don't make a task unread (the server's rule counts
+  comments from others and requests); a comment that arrives while the task is open still leaves it
+  unread until the next opening (follow-up task).
