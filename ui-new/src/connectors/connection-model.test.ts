@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   apiKeyInput,
+  canCheckConnection,
   canMakeDefault,
   canReconnect,
   draftProblem,
@@ -59,6 +60,21 @@ describe("connection rules", () => {
     const shared = { ...base, status: "expired" as const, ownership: "shared" as const, ownerUserId: undefined };
     expect(canReconnect(shared, list)).toBe(false);
     expect(canReconnect(shared, { ...list, canManageConnections: true })).toBe(true);
+  });
+
+  it("offers Check connection on an account that needs attention and has a check", () => {
+    const failing = { ...base, status: "needs_attention" as const };
+    expect(canCheckConnection(base, list)).toBe(false);
+    expect(canCheckConnection(failing, list)).toBe(true);
+    expect(canCheckConnection({ ...failing, method: "api_key" }, list)).toBe(true);
+    // Expired and revoked need a new sign-in; a separate-sign-in or custom endpoint has no check.
+    expect(canCheckConnection({ ...base, status: "expired" }, list)).toBe(false);
+    expect(canCheckConnection({ ...failing, unavailableReason: "Reconnect with a separate sign-in." }, list)).toBe(false);
+    expect(canCheckConnection({ ...failing, provider: "openai" }, list)).toBe(false);
+    expect(canCheckConnection({ ...failing, ownerUserId: "ada" }, list)).toBe(false);
+    const shared = { ...failing, ownership: "shared" as const, ownerUserId: undefined };
+    expect(canCheckConnection(shared, list)).toBe(false);
+    expect(canCheckConnection(shared, { ...list, canManageConnections: true })).toBe(true);
   });
 
   it("allows subscription sign-in where the server says so, or on a local_trusted server", () => {

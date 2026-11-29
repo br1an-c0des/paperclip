@@ -398,6 +398,9 @@ describe("durable, authorized connection routing", () => {
     const selection = await resolve(pool.id, issue!.id, { agentId: agent!.id });
     const runtime = await prepareManagedAiRuntime(db, { companyId, agentId: agent!.id, responsibleUserId: "alice", adapterType: "paperclip_runner", config: selection.runtimeConfig, binding: selection.binding });
     const [run] = await db.insert(heartbeatRuns).values({ companyId, agentId: agent!.id, status: "failed", errorCode: "acpx_auth_required", responsibleUserId: "alice", startedAt: new Date(), contextSnapshot: { issueId: issue!.id, aiRouterTaskKey: issue!.id, aiRouterSelection: selection, aiConnection: { ...runtime!.attribution, identity: runtime!.identity } } }).returning();
+    // The credential check before marking the account failed (bug 107) asks the
+    // provider: it rejects the fixture token, so the account is marked failed.
+    const profile = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("{}", { status: 401 }));
     try {
       const intents = connectionIntentService(db);
       const card = await intents.requestForRunAuthFailure(run!.id);
@@ -412,7 +415,9 @@ describe("durable, authorized connection routing", () => {
       expect((await resolve(pool.id, issue!.id, { agentId: agent!.id })).binding).toEqual(selection.binding);
       await db.update(agents).set({ runtimeConfig: { aiConnection: { mode: "router", connectionId: randomUUID() } } }).where(eq(agents.id, agent!.id));
       await expect(intents.setupOptions(card!.interactionId!)).rejects.toThrow("configuration changed");
+      expect(profile).toHaveBeenCalledWith("https://api.anthropic.com/api/oauth/profile", expect.anything());
     } finally {
+      profile.mockRestore();
       await runtime?.cleanup();
       await db.update(connectionGrants).set({ status: "active" }).where(eq(connectionGrants.id, members[1]!.binding.grantId));
       await db.update(toolConnections).set({ healthStatus: "ok" }).where(eq(toolConnections.id, members[1]!.binding.connectionId));
