@@ -335,6 +335,25 @@ describeEmbeddedPostgres("cases routes", () => {
     expect(all).toHaveLength(1);
   });
 
+  it("refuses an upsert that would make a case its own parent", async () => {
+    await enableCases();
+    const company = await seedCompany("SLF");
+    const http = request(app(boardActor));
+
+    const original = await http
+      .post(`/api/companies/${company.id}/cases`)
+      .send({ caseType: "security", key: "CVE-2", title: "Investigate report" })
+      .expect(201);
+    const rejected = await http
+      .post(`/api/companies/${company.id}/cases`)
+      .send({ caseType: "security", key: "CVE-2", title: "Self parent", parentCaseId: original.body.id })
+      .expect(422);
+
+    expect(rejected.body.error).toBe("A case cannot be its own parent");
+    const [row] = await db.select().from(cases).where(eq(cases.id, original.body.id));
+    expect(row).toMatchObject({ title: "Investigate report", parentCaseId: null });
+  });
+
   it("rejects the removed createOnly option without changing existing passive records", async () => {
     await enableCases();
     const company = await seedCompany("NEW"), http = request(app(boardActor));

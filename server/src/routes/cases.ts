@@ -683,7 +683,6 @@ export function caseRoutes(db: Db, storage: StorageService) {
         type: "project", companyId, projectId: body.projectId,
       } })).allowed) throw notFound("Project not found");
       if (body.parentCaseId) await assertActorCanReadCase(tx, req.actor, { id: body.parentCaseId, companyId });
-      await assertParentCaseBelongsToCompany(tx, { companyId, parentCaseId: body.parentCaseId ?? null });
       await lockCaseUpsertKey(tx, { companyId, caseType: body.caseType, key: body.key });
       const keyFilter = body.key ? eq(cases.key, body.key) : isNull(cases.key);
 
@@ -698,6 +697,7 @@ export function caseRoutes(db: Db, storage: StorageService) {
       if (existing) {
         const current = await authorizeCaseMutation(tx as unknown as Db, req.actor, existing.id, companyId);
         await assertCaseStatusWriteAuthority(tx as unknown as Db, req.actor, current, body.status);
+        await assertParentCaseBelongsToCompany(tx, { companyId, caseId: existing.id, parentCaseId: body.parentCaseId ?? null });
         if (body.projectId) await retainCaseAccessSource(tx, {
           companyId, caseId: existing.id, sourceKind: "project", sourceId: body.projectId,
         });
@@ -724,6 +724,7 @@ export function caseRoutes(db: Db, storage: StorageService) {
         return { created: false, row: updated! };
       }
 
+      await assertParentCaseBelongsToCompany(tx, { companyId, parentCaseId: body.parentCaseId ?? null });
       const identity = await nextCaseIdentity(tx, companyId);
       const status = body.status ?? "draft";
       const [created] = await tx.insert(cases).values({
