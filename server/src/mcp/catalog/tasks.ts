@@ -154,7 +154,8 @@ export const TASK_TOOLS = [
   }),
   tool({
     name: "paperclip_update_task",
-    description: "Change a task's fields, status, assignee, labels, parent or blockers; an optional comment is posted with the change. With onlyIfProvisional, sets only a provisional title (your run's own task).",
+    description: "Change a task's fields, status, assignee, labels, parent or blockers, with an optional comment. status in_review plus another " +
+      "agent's assigneeAgentId hands it to them to review. onlyIfProvisional: set only a provisional title.",
     action: UPDATE_TASK,
     input: z.object({
       taskId, ...taskChanges, comment: z.string().trim().min(1).max(50000).optional(),
