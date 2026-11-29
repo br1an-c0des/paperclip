@@ -145,6 +145,7 @@ Open bugs are also tasks in the paperclip fork project, labelled `bug`, each tit
 | 101 | [A task that has run can't be deleted](#101-a-task-that-has-run-cant-be-deleted) | fixed (`fec22ee0f7`, deployed 2026-11-26) | `fix/task-delete-references` | | 2026-11-26 | | 2026-11-26 |
 | 102 | [An approved permission request that didn't run gives no sign of it](#102-an-approved-permission-request-that-didnt-run-gives-no-sign-of-it) | fixed (`fec22ee0f7`, deployed 2026-11-26) | `fix/task-delete-references` | | 2026-11-26 | | 2026-11-26 |
 | 103 | [`paperclip_create_task` refuses a parent given as an identifier, with a bare "Validation error"](#103-paperclip_create_task-refuses-a-parent-given-as-an-identifier-with-a-bare-validation-error) | candidate | | | 2026-11-26 | | |
+| 104 | [Agent chat: the header scrolls away, and the thread and Activity column don't scroll on their own](#104-agent-chat-the-header-scrolls-away-and-the-thread-and-activity-column-dont-scroll-on-their-own) | fixed on `BRA-50-agent-chat-the-header-scrolls-away-and-the-chat-and-activity-sidebar-don-t-scroll-separately` | `BRA-50-agent-chat-the-header-scrolls-away-and-the-chat-and-activity-sidebar-don-t-scroll-separately` | | 2026-11-29 | | |
 
 Entries 34–39 were the build plan's stage 2a list until Nov 16, 2026 (2a-1 to 2a-6). Its 2a-7, the
 plugin SDK link on Windows, is entry 4.
@@ -1863,3 +1864,28 @@ UUID worked.
   `taskId` paths already allow), for both create and update; and have `errorFromResponse` add the
   first validation issue's path and message to the tool error. A test for each in the MCP catalog
   tests.
+
+### 104. Agent chat: the header scrolls away, and the thread and Activity column don't scroll on their own
+
+Found 2026-11-29 ([BRA-50](/BRA/issues/BRA-50)): on an agent's chat page the whole window
+scrolled, so the header with the agent's name went off the top as you read up the thread, and the
+Activity column didn't scroll on its own. Fixed on the task's branch.
+
+- **Problem:** the chat was built to scroll the window (`ui-new/src/chat/Chat.css`): the shell
+  grows with its content (`grid-template-rows: minmax(100dvh, auto)` in `layout/Shell.css`), the
+  composer was `position: sticky` at the window's foot, and the Activity column was a sticky box
+  capped at the window's height that scrolled as a whole, head included. `ChatView.tsx` followed the
+  newest message and paged back with `window.scrollY` and `window.scrollTo`.
+- **Fix:** the layout chain, from the shell down. On the chat page the shell is the window's height,
+  like a docked panel's (`.shell:has(> .shell-main > .ch)`), main's children share it, and `.ch`
+  takes what the header leaves (`flex: 1; min-height: 0`). The thread scrolls in a new `.ch-scroll`
+  between the search row and the composer, which are ordinary flex rows now; the Activity column
+  stretches to the page's height and its sections scroll in a new `.ch-side-body` under its head and
+  above its links. `ChatView.tsx` measures and scrolls `.ch-scroll` (following the newest, paging
+  back, keeping your place when earlier messages load) and runs the read marker's check on its
+  scroll. With the keyboard open, the page is the visible area's height (`layout/keyboard.css`),
+  which replaces the sticky composer's keyboard offset. On a phone the column stays a sheet.
+- **Test:** `ui-new/e2e/agent.spec.ts`, "the agent chat's header stays put while the thread scrolls
+  on its own" (desktop and phone): with 40 messages the window doesn't scroll, the thread opens at
+  its foot, and scrolling it to the top leaves the header and composer where they were; on desktop
+  the Activity column runs to the page's foot.

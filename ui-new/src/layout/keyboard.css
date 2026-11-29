@@ -49,7 +49,8 @@
   height: var(--vv-height);
 }
 
-/* The agent chat's sticky composer (chat/Chat.css) sticks to the keyboard's top edge. */
-:root[data-keyboard="open"] .ch-foot {
-  bottom: var(--keyboard-inset);
+/* The agent chat (chat/Chat.css): the page is the visible area, composer at its foot. */
+:root[data-keyboard="open"] .shell:has(> .shell-main > .ch) {
+  grid-template-rows: var(--vv-height);
+  height: var(--vv-height);
 }
