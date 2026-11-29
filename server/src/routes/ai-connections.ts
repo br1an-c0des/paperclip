@@ -34,6 +34,7 @@ import { accessService } from "../services/access.js";
 import { logActivity } from "../services/activity-log.js";
 import { aiConnectionRouterService } from "../services/ai-connection-router.js";
 import { aiConnectionService } from "../services/ai-connections.js";
+import { connectionIntentService } from "../services/connection-intents.js";
 import { validate } from "../middleware/validate.js";
 import { probeCopilotConnection } from "../services/copilot-connection-probe.js";
 import type { PluginWorkerManager } from "../services/plugin-worker-manager.js";
@@ -278,6 +279,42 @@ export function aiConnectionRoutes(db: Db, options: Parameters<typeof supportsLo
       res.json(await service.accountIdentity(companyId, responsibleUserForAiRequest(req)!, connectionId.data, grantId.data, {
         actorType: actor.actorType, actorId: actor.actorId, heartbeatRunId: actor.runId,
       }));
+    },
+  );
+  // "Check connection" (bug 107): a connection a run marked failed can be
+  // restored without a new sign-in when the provider still accepts its
+  // credential. A restore also continues the sign-in requests it repairs.
+  router.post(
+    "/companies/:companyId/ai-connections/:connectionId/check", managementGuard("connections:configure", "POST /companies/:companyId/ai-connections/:connectionId/check", { personal: true }),
+    async (req, res) => {
+      const companyId = req.params.companyId as string;
+      // People only: a restore completes requests addressed to the caller.
+      assertBoard(req);
+      assertCompanyAccess(req, companyId);
+      const connectionId = z.string().uuid().safeParse(req.params.connectionId);
+      const body = z.object({ grantId: z.string().uuid().optional() }).strict().safeParse(req.body ?? {});
+      if (!connectionId.success || !body.success) throw unprocessable("Invalid connection or grant ID");
+      if ((req.actor.memberships ?? []).some(m => m.companyId === companyId && m.membershipRole === "viewer"))
+        throw forbidden("Viewers cannot check connections");
+      const userId = responsibleUserForAiRequest(req)!;
+      const canManage = await canManageAiConnections(db, req, companyId);
+      res.setHeader("Cache-Control", "no-store");
+      const actor = getActorInfo(req);
+      const result = await service.checkConnection(companyId, userId, connectionId.data, body.data.grantId, {
+        canManageConnections: canManage,
+        audit: { actorType: actor.actorType, actorId: actor.actorId },
+      });
+      if (!result.restored) {
+        res.json(result);
+        return;
+      }
+      const bypass = req.actor.source === "local_implicit" || req.actor.isInstanceAdmin === true;
+      const resolvedRequests = await connectionIntentService(db).continueAfterAiConnectionRestored({
+        companyId, connectionId: connectionId.data, userId,
+        canManageOrganizationGrant: bypass || await accessService(db).hasPermission(companyId, "user", userId, "tools:manage_connections"),
+        bypassCurrentMembershipCheck: bypass,
+      });
+      res.json({ ...result, resolvedRequests });
     },
   );
   router.get(
