@@ -32,6 +32,19 @@ describe("run tools", () => {
     expect(review.recorded[0].disposition).toMatchObject({ kind: "finished", taskStatus: "in_review" });
   });
 
+  it("finish hands the task to a reviewer agent in in_review (bug 110)", async () => {
+    const reviewerAgentId = "99999999-9999-4999-8999-999999999999";
+    const { find, recorded } = setup();
+    const finish = find("paperclip_finish");
+    const api = recordingDispatch(() => ({ id: TEST_TASK_ID, status: "in_review", assigneeAgentId: reviewerAgentId }));
+    await finish.run(testCaller(), finish.input.parse({ summary: "Ready for review", reviewerAgentId }), api);
+    expect(api.calls).toEqual([{ method: "PATCH", path: `/issues/${TEST_TASK_ID}`, body: {
+      status: "in_review", comment: "Ready for review", assigneeAgentId: reviewerAgentId,
+    } }]);
+    expect(recorded[0].disposition).toMatchObject({ kind: "finished", taskStatus: "in_review" });
+    expect(() => finish.input.parse({ summary: "s", status: "done", reviewerAgentId })).toThrow(/in_review/);
+  });
+
   it("block records owner and action", async () => {
     const { find, recorded } = setup();
     const block = find("paperclip_block");

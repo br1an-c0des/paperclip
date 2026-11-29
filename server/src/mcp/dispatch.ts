@@ -33,13 +33,26 @@ export interface CatalogDispatchOptions {
   middleware?: RequestHandler[];
 }
 
+/** The first zod issue in a validation error's details, as "field: message", so the caller can tell what to fix. */
+function firstValidationIssue(details: unknown): string | null {
+  if (!Array.isArray(details)) return null;
+  const issue: unknown = details[0];
+  if (issue === null || typeof issue !== "object") return null;
+  const { path, message } = issue as { path?: unknown; message?: unknown };
+  if (typeof message !== "string" || !message) return null;
+  const field = Array.isArray(path) ? path.map(String).join(".") : "";
+  return field ? `${field}: ${message}` : message;
+}
+
 function errorFromResponse(status: number, payload: unknown): McpToolError {
   const body = payload !== null && typeof payload === "object" && !Array.isArray(payload) ? payload as Record<string, unknown> : {};
   const details = body.details !== null && typeof body.details === "object" ? body.details as Record<string, unknown> : {};
   const code = typeof body.code === "string" ? body.code : typeof details.code === "string" ? details.code : null;
-  const message = typeof body.error === "string" && body.error ? body.error
+  const base = typeof body.error === "string" && body.error ? body.error
     : typeof body.message === "string" && body.message ? body.message
     : `Paperclip refused the request (HTTP ${status})`;
+  const issue = firstValidationIssue(body.details);
+  const message = issue ? `${base}: ${issue}` : base;
   const missingAction = body.missingAction ?? details.missingAction;
   const requestable = body.requestable ?? details.requestable;
   return new McpToolError({

@@ -76,6 +76,10 @@ export {
   SETUP_TOKEN_PREFIX,
   SETUP_TOKEN_BEFORE_ANCHOR,
   SETUP_TOKEN_AFTER_ANCHOR,
+  SETUP_TOKEN_COMPACT_AUTH_URL,
+  SETUP_TOKEN_LOGIN_ENV,
+  parseSetupTokenCliVersion,
+  redactSetupTokenOutputTail,
 } from "./setup-token-parse.js";
 export type { SetupTokenPrompt } from "./setup-token-parse.js";
 // The Claude `setup-token` login runner. A server-side factory binds it to a
@@ -86,6 +90,7 @@ export {
   CLAUDE_SETUP_TOKEN_COMMAND,
   CODE_SUBMISSION_TERMINATOR,
   CLAUDE_SETUP_TOKEN_MAX_BUFFER_CHARS,
+  SETUP_TOKEN_PROMPT_TIMEOUT_MS,
 } from "./setup-token-runner.js";
 export type {
   SetupTokenPtyDriver,
@@ -95,6 +100,7 @@ export type {
   SetupTokenOutcome,
   SetupTokenLoginResult,
   RunSetupTokenLoginOptions,
+  SetupTokenNoPromptDiagnostic,
 } from "./setup-token-runner.js";
 import type { AdapterSessionCodec } from "@paperclipai/adapter-utils";
 import { sessionCodec as acpxSessionCodec } from "@paperclipai/adapter-utils/acpx-engine/session-codec";

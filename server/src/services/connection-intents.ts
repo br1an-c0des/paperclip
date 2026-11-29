@@ -11,6 +11,7 @@ import { agentService } from "./agents.js";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { logActivity } from "./activity-log.js";
+import { logger } from "../middleware/logger.js";
 import { aiConnectionService } from "./ai-connections.js";
 import { aiConnectionBindingSchema, aiConnectionRouterBindingSchema } from "@paperclipai/shared";
 import { aiBindingForAuthRecovery, isAiAuthenticationFailure, isAiAuthenticationRepairable } from "./ai-auth-failure.js";
@@ -1495,8 +1496,54 @@ export function connectionIntentService(db: Db) {
     }
   }
 
+  /**
+   * After "Check connection" restores an AI connection (bug 107), continue the
+   * pending sign-in requests addressed to this user that it repairs: each one
+   * whose card would now say "ready again", completed as its "Continue the
+   * task" button does. Completion queues the request's delivery, which wakes
+   * the agent and reopens a task blocked on the connection. A request that
+   * can't be completed (the task moved on, another account is selected) stays
+   * pending. Returns how many were completed.
+   */
+  async function continueAfterAiConnectionRestored(input: {
+    companyId: string; connectionId: string; userId: string;
+    canManageOrganizationGrant?: boolean; bypassCurrentMembershipCheck?: boolean;
+  }) {
+    const pending = await db.select({ id: issueThreadInteractions.id, issueId: issueThreadInteractions.issueId })
+      .from(issueThreadInteractions).where(and(
+        eq(issueThreadInteractions.companyId, input.companyId),
+        eq(issueThreadInteractions.kind, "connection_intent"),
+        eq(issueThreadInteractions.status, "pending"),
+        eq(issueThreadInteractions.addresseeUserId, input.userId),
+        sql`${issueThreadInteractions.payload}->>'purpose' = 'ai'`,
+      )).orderBy(desc(issueThreadInteractions.createdAt)).limit(50);
+    let completed = 0;
+    for (const intent of pending) {
+      try {
+        const options = await setupOptions(intent.id, { canManageOrganizationGrant: input.canManageOrganizationGrant });
+        if (options.aiRepair?.connection.id !== input.connectionId
+          || !options.existingConnections.some((connection) => connection.id === input.connectionId)) continue;
+        const interaction = await complete(intent.id, input.connectionId, input.userId, {
+          canManageOrganizationGrant: input.canManageOrganizationGrant,
+          bypassCurrentMembershipCheck: input.bypassCurrentMembershipCheck,
+        });
+        await logActivity(db, {
+          companyId: input.companyId, actorType: "user", actorId: input.userId,
+          action: "issue.connection_intent_connected", entityType: "issue", entityId: intent.issueId,
+          details: { interactionId: interaction.id, connectionId: input.connectionId,
+            requestingAgentId: interaction.payload.requestingAgentId, via: "ai_connection_check" },
+        });
+        completed += 1;
+      } catch (error) {
+        logger.info({ err: error, interactionId: intent.id }, "A sign-in request stayed pending after its AI connection was restored");
+      }
+    }
+    return completed;
+  }
+
   return {
     validate: (claims: ConnectionRunClaims) => loadRunContext(claims),
+    continueAfterAiConnectionRestored,
     requestForQueuedAgentSetup,
     usableConnectionForAgent,
     search,
@@ -1523,9 +1570,13 @@ export function connectionIntentService(db: Db) {
       const attribution = record(run.contextSnapshot?.aiConnection);
       if (attribution && attribution.provider !== binding.provider) return null;
       if ((saved || managed) && attribution && typeof attribution.identity === "string" && typeof attribution.connectionId === "string" && typeof attribution.grantId === "string") {
-        await aiConnectionService(db).markAuthenticationFailed({ companyId: run.companyId, runId: run.id, agentId: run.agentId,
+        const outcome = await aiConnectionService(db).markAuthenticationFailed({ companyId: run.companyId, runId: run.id, agentId: run.agentId,
           runStartedAt: run.startedAt ?? run.createdAt,
           attribution: attribution as unknown as AiConnectionAttribution & { identity: string } });
+        // The provider still accepts the run's credential: the run was not
+        // signed out (bug 107), so nobody is asked to sign in again and the run
+        // fails as an ordinary failure.
+        if (outcome === "verified") return null;
       }
       return requestWithContext(context, binding.provider, { purpose: "ai" });
     },

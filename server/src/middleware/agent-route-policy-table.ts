@@ -454,6 +454,7 @@ export const AGENT_ROUTE_POLICY: ReadonlyArray<AgentRoutePolicyEntry> = [
     "DELETE /companies/:companyId/ai-connections/local/attempts/:sessionId",
     "POST /companies/:companyId/ai-connections/local/attempts/:sessionId/code",
     "POST /companies/:companyId/ai-connections/local/check",
+    "POST /companies/:companyId/ai-connections/:connectionId/check",
     "POST /companies/:companyId/archive",
     "PUT /companies/:companyId/browser-use-cloud/grants/:grantId/settings",
     "POST /companies/:companyId/budget-incidents/:incidentId/resolve",

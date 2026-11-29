@@ -116,7 +116,7 @@ const ENDING_COPY = `### Ending a run
 
 End every task run with exactly one of:
 
-- \`paperclip_finish\` with a summary: the task goes to \`done\`, or to \`in_review\` (\`status: "in_review"\`) when someone has a real way to review it: a question or approval you created, a human reviewer, or a review stage. "Please review" in a comment isn't one.
+- \`paperclip_finish\` with a summary: the task goes to \`done\`, or to \`in_review\` (\`status: "in_review"\`) when someone has a real way to review it: a question or approval you created, a human reviewer, a review stage, or another agent you hand it to with \`reviewerAgentId\`. "Please review" in a comment isn't one.
 - \`paperclip_block\` when work can't go on until a named owner does a concrete thing, or other tasks finish (\`blockedByTaskIds\`). Always give the \`owner\` and the exact \`unblockAction\`.
 - \`paperclip_report_progress\` with \`continue: true\` when the work carries on in a later run.
 

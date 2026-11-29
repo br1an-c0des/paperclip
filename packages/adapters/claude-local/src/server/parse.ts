@@ -1,4 +1,5 @@
 import type { UsageSummary } from "@paperclipai/adapter-utils";
+import type { TerminalResultTurnState } from "@paperclipai/adapter-utils/server-utils";
 import {
   asString,
   asNumber,
@@ -7,9 +8,11 @@ import {
   parseJson,
 } from "@paperclipai/adapter-utils/server-utils";
 
-// The legacy login-prompt markers. The Claude CLI prints these words when it
-// asks the user to log in. The detector matches them against any probe output
-// line, which includes the raw stdout and stderr. This scope is pre-existing.
+// The login-prompt markers. The Claude CLI prints these words when it asks the
+// user to log in. They are common words in code and docs ("unauthorized",
+// "authentication required"), so the detector matches them only against text
+// the CLI itself wrote: the parsed result of a failed run, stderr, and the CLI
+// lines of stdout (see claudeCliStdoutText), never the agent's own transcript.
 const CLAUDE_LOGIN_PROMPT_RE =
   /(?:not\s+logged\s+in|please\s+log\s+in|please\s+run\s+(?:`?claude\s+login`?|\/login)|login\s+required|requires\s+login|unauthorized|authentication\s+required|invalid\s+api\s+key[\s\S]{0,120}(?:\/login|claude\s+login|log\s+in))/i;
 
@@ -64,6 +67,64 @@ export function claudeModelReceipts(modelUsage: unknown) {
     return usage && typeof costUsd === "number" && Number.isFinite(costUsd) && costUsd >= 0 ? { model, usage, costUsd } : null;
   });
   return receipts.every((part) => part !== null) ? receipts : undefined;
+}
+
+const CLAUDE_TASK_ENDED_STATUSES = new Set(["completed", "failed", "stopped", "killed", "cancelled", "canceled", "error"]);
+
+/**
+ * Reads `claude --print --output-format stream-json` line by line and says
+ * whether the CLI is done: a `result` ends a turn, but Claude stays alive for
+ * background tasks (Bash `run_in_background`, background agents) and, when one
+ * ends, starts a new turn about it (`system/init`, then a result with
+ * `origin.kind: "task-notification"`) and exits on its own afterwards.
+ *
+ * The live set follows `system/background_tasks_changed` (the full list), plus
+ * `task_started` with `is_backgrounded: true` and the terminal statuses of
+ * `task_notification` and `task_updated`. A new turn (`system/init`,
+ * `assistant`, `user`, `stream_event`) clears the result.
+ */
+export function createClaudeTurnStateTracker() {
+  const liveTasks = new Set<string>();
+  let terminalResultSeen = false;
+
+  return (line: string): TerminalResultTurnState => {
+    const event = parseJson(line.trim());
+    if (event) {
+      const type = asString(event.type, "");
+      const subtype = asString(event.subtype, "");
+      if (type === "result") {
+        terminalResultSeen = true;
+      } else if (
+        type === "assistant" ||
+        type === "user" ||
+        type === "stream_event" ||
+        (type === "system" && subtype === "init")
+      ) {
+        terminalResultSeen = false;
+      }
+      if (type === "system") {
+        const taskId = asString(event.task_id, "");
+        if (subtype === "background_tasks_changed" && Array.isArray(event.tasks)) {
+          liveTasks.clear();
+          for (const task of event.tasks) {
+            const id = asString(parseObject(task).task_id, "");
+            if (id) liveTasks.add(id);
+          }
+        } else if (subtype === "task_started" && event.is_backgrounded === true && taskId) {
+          liveTasks.add(taskId);
+        } else if (subtype === "task_notification" && taskId && CLAUDE_TASK_ENDED_STATUSES.has(asString(event.status, ""))) {
+          liveTasks.delete(taskId);
+        } else if (
+          subtype === "task_updated" &&
+          taskId &&
+          CLAUDE_TASK_ENDED_STATUSES.has(asString(parseObject(event.patch).status, ""))
+        ) {
+          liveTasks.delete(taskId);
+        }
+      }
+    }
+    return { terminalResultSeen, liveBackgroundTasks: liveTasks.size };
+  };
 }
 
 export function parseClaudeStreamJson(stdout: string) {
@@ -210,6 +271,56 @@ export function extractClaudeLoginUrl(text: string): string | null {
   return match[0]?.replace(/[\])}.!,?;:'\"]+$/g, "") ?? null;
 }
 
+// Reduce a Claude CLI stdout to the text the CLI itself wrote, dropping the
+// agent's transcript. In stream-json mode stdout carries every assistant
+// message, tool call and tool result, so a run that greps server code or reads
+// an MCP tool description contains words like "unauthorized", "429" or "model
+// not found" that say nothing about the run (bug 106). Kept:
+// - plain (non-JSON) lines, which the CLI prints outside stream-json;
+// - a failed result event's result, error and errors fields;
+// - synthetic assistant events (`is_api_error_message`, a top-level `error`, or
+//   model `<synthetic>`), where the CLI reports an API error such as
+//   "Not logged in · Please run /login" before the result event.
+// Every other JSON event, and any line that looks like a cut-off JSON event, is
+// dropped.
+export function claudeCliStdoutText(stdout: string): string {
+  const kept: string[] = [];
+  for (const rawLine of stdout.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    if (!line.startsWith("{")) {
+      kept.push(line);
+      continue;
+    }
+    const event = parseJson(line);
+    if (!event) continue;
+    const type = asString(event.type, "");
+    if (type === "result") {
+      // A successful result's text is the agent's own answer.
+      if (!claudeResultIndicatesAuthFailure(event)) continue;
+      const text = collectClaudeTerminalText(event);
+      if (text) kept.push(text);
+      continue;
+    }
+    if (type === "assistant" && isClaudeSyntheticErrorEvent(event)) {
+      const content = parseObject(event.message).content;
+      for (const entry of Array.isArray(content) ? content : []) {
+        const block = parseObject(entry);
+        if (asString(block.type, "") !== "text") continue;
+        const text = asString(block.text, "").trim();
+        if (text) kept.push(text);
+      }
+    }
+  }
+  return kept.join("\n");
+}
+
+function isClaudeSyntheticErrorEvent(event: Record<string, unknown>): boolean {
+  if (asBoolean(event.is_api_error_message, false)) return true;
+  if (asString(event.error, "").trim()) return true;
+  return asString(parseObject(event.message).model, "") === "<synthetic>";
+}
+
 // Collect the parsed terminal result fields that carry an auth failure. The
 // CLI writes the token-failure text to the result event, so the detector reads
 // the result string, the top-level error field, and the errors array. It never
@@ -245,12 +356,15 @@ export function detectClaudeLoginRequired(input: {
   stderr: string;
 }): { requiresLogin: boolean; loginUrl: string | null } {
   const parsed = input.parsed ?? null;
-  const resultText = asString(parsed?.result, "").trim();
+  const cliStdout = claudeCliStdoutText(input.stdout);
 
-  // The legacy login-prompt markers keep their broad scope. They match against
-  // every output line, which includes the parsed result, the parsed errors, and
-  // the raw stdout and stderr.
-  const promptLines = [resultText, ...extractClaudeErrorMessages(parsed ?? {}), input.stdout, input.stderr]
+  // The login-prompt markers match only what the CLI wrote: the parsed result
+  // of a failed run (a successful run's result is the agent's own answer),
+  // stderr, and the CLI lines of stdout. A tool result that prints
+  // `{ error: "Board authentication required" }` is not a login prompt.
+  const parsedFailureText =
+    parsed !== null && claudeResultIndicatesAuthFailure(parsed) ? collectClaudeTerminalText(parsed) : "";
+  const promptLines = [parsedFailureText, cliStdout, input.stderr]
     .join("\n")
     .split(/\r?\n/)
     .map((line) => line.trim())
@@ -267,7 +381,7 @@ export function detectClaudeLoginRequired(input: {
 
   return {
     requiresLogin: loginPrompt || tokenFailure,
-    loginUrl: extractClaudeLoginUrl([input.stdout, input.stderr].join("\n")),
+    loginUrl: extractClaudeLoginUrl([cliStdout, input.stderr].join("\n")),
   };
 }
 
@@ -296,7 +410,7 @@ export function isClaudeModelNotFoundError(input: {
   const parsed = input.parsed ?? null;
   const messages = [
     input.errorMessage ?? "",
-    input.stdout ?? "",
+    claudeCliStdoutText(input.stdout ?? ""),
     input.stderr ?? "",
     parsed ? asString(parsed.result, "") : "",
     ...(parsed ? extractClaudeErrorMessages(parsed) : []),
@@ -391,7 +505,7 @@ function buildClaudeTransientHaystack(input: {
     input.errorMessage ?? "",
     resultText,
     ...parsedErrors,
-    input.stdout ?? "",
+    claudeCliStdoutText(input.stdout ?? ""),
     input.stderr ?? "",
   ]
     .join("\n")

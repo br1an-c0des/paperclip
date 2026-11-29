@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ISSUE_PRIORITIES, ISSUE_STATUSES } from "@paperclipai/shared";
+import type { CatalogDispatch } from "./types.js";
 import { COMMENT_FIELDS, TASK_FIELDS, TASK_ROW_FIELDS, object, pathId, pick, rows, taskId, tool } from "./util.js";
 
 const uuid = z.uuid();
@@ -31,6 +32,18 @@ function taskBody(args: Record<string, unknown>) {
   }).filter(([, value]) => value !== undefined));
 }
 
+/**
+ * The API wants a parent's UUID; the tools also take an identifier such as `TES-12`, like every
+ * other task argument, and look it up first.
+ */
+async function withParentId<T extends { parentId?: string | null }>(args: T, api: CatalogDispatch): Promise<T> {
+  const parentId = args.parentId;
+  if (typeof parentId !== "string" || UUID.test(parentId)) return args;
+  const parent = object(await api("GET", `/issues/${pathId(parentId)}`));
+  if (typeof parent.id !== "string") throw new Error(`No task ${parentId} to use as the parent`);
+  return { ...args, parentId: parent.id };
+}
+
 const taskChanges = {
   title: z.string().trim().min(1).max(240).optional(),
   description: z.string().max(524288).nullable().optional(),
@@ -39,7 +52,7 @@ const taskChanges = {
   assigneeAgentId: uuid.nullable().optional(),
   assigneeUserId: z.string().min(1).nullable().optional(),
   projectId: uuid.nullable().optional(),
-  parentId: z.string().min(1).nullable().optional(),
+  parentId: taskId.nullable().optional().describe("Parent task UUID or identifier, e.g. TES-12; null to clear"),
   labelIds: z.array(uuid).max(50).optional().describe("Replaces the task's labels"),
   blockedByTaskIds: z.array(uuid).max(100).optional().describe("Replaces the task's blockers"),
   unblock: z.object({
@@ -124,7 +137,7 @@ export const TASK_TOOLS = [
     input: z.object({
       title: z.string().trim().min(1).max(240),
       description: z.string().max(524288).optional(),
-      parentId: z.string().min(1).optional(),
+      parentId: taskId.optional().describe("Parent task UUID or identifier, e.g. TES-12"),
       projectId: uuid.optional(),
       assigneeAgentId: uuid.optional(),
       assigneeUserId: z.string().min(1).optional(),
@@ -136,12 +149,13 @@ export const TASK_TOOLS = [
         .describe("Markdown saved as the new task's plan document, before its assignee starts"),
     }).strict(),
     run: async (caller, args, api) => ({
-      task: pick(await api("POST", `/companies/${pathId(caller.companyId)}/issues`, taskBody(args)), TASK_FIELDS),
+      task: pick(await api("POST", `/companies/${pathId(caller.companyId)}/issues`, taskBody(await withParentId(args, api))), TASK_FIELDS),
     }),
   }),
   tool({
     name: "paperclip_update_task",
-    description: "Change a task's fields, status, assignee, labels, parent or blockers; an optional comment is posted with the change. With onlyIfProvisional, sets only a provisional title (your run's own task).",
+    description: "Change a task's fields, status, assignee, labels, parent or blockers, with an optional comment. status in_review plus another " +
+      "agent's assigneeAgentId hands it to them to review. onlyIfProvisional: set only a provisional title.",
     action: UPDATE_TASK,
     input: z.object({
       taskId, ...taskChanges, comment: z.string().trim().min(1).max(50000).optional(),
@@ -159,7 +173,7 @@ export const TASK_TOOLS = [
         const result = object(await api("PUT", `/issues/${pathId(id)}/title`, { title: changes.title, onlyIfProvisional: true }));
         return { task: pick(result, ["id", "title", "titleNeedsGeneration"]), changed: result.changed === true };
       }
-      return { task: pick(await api("PATCH", `/issues/${pathId(id)}`, taskBody(changes)), TASK_FIELDS) };
+      return { task: pick(await api("PATCH", `/issues/${pathId(id)}`, taskBody(await withParentId(changes, api))), TASK_FIELDS) };
     },
   }),
   tool({

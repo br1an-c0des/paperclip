@@ -144,8 +144,17 @@ Open bugs are also tasks in the paperclip fork project, labelled `bug`, each tit
 | 100 | [A GitHub connection's shared token never reaches runs](#100-a-github-connections-shared-token-never-reaches-runs) | fixed (`57eb4b0bc1`, deployed 2026-11-25) | `github-shared-token` | | 2026-11-25 | | 2026-11-25 |
 | 101 | [A task that has run can't be deleted](#101-a-task-that-has-run-cant-be-deleted) | fixed (`fec22ee0f7`, deployed 2026-11-26) | `fix/task-delete-references` | | 2026-11-26 | | 2026-11-26 |
 | 102 | [An approved permission request that didn't run gives no sign of it](#102-an-approved-permission-request-that-didnt-run-gives-no-sign-of-it) | fixed (`fec22ee0f7`, deployed 2026-11-26) | `fix/task-delete-references` | | 2026-11-26 | | 2026-11-26 |
-| 103 | [`paperclip_create_task` refuses a parent given as an identifier, with a bare "Validation error"](#103-paperclip_create_task-refuses-a-parent-given-as-an-identifier-with-a-bare-validation-error) | candidate | | | 2026-11-26 | | |
+| 103 | [`paperclip_create_task` refuses a parent given as an identifier, with a bare "Validation error"](#103-paperclip_create_task-refuses-a-parent-given-as-an-identifier-with-a-bare-validation-error) | fixed (`ed3072c87`) | `BRA-98-mcp-create-task-refuses-a-parent-given-as-bra-123-with-a-bare-validation-error` | | 2026-11-26 | | 2026-11-29 |
 | 104 | [Agent chat: the header scrolls away, and the thread and Activity column don't scroll on their own](#104-agent-chat-the-header-scrolls-away-and-the-thread-and-activity-column-dont-scroll-on-their-own) | fixed on `BRA-50-agent-chat-the-header-scrolls-away-and-the-chat-and-activity-sidebar-don-t-scroll-separately` | `BRA-50-agent-chat-the-header-scrolls-away-and-the-chat-and-activity-sidebar-don-t-scroll-separately` | | 2026-11-29 | | |
+| 106 | [A failed run is read as "not logged in" when the agent's own output mentions authentication](#106-a-failed-run-is-read-as-not-logged-in-when-the-agents-own-output-mentions-authentication) | fixed (`feee453263`, deployed 2026-11-29) | `fix/auth-false-positive` | | 2026-11-29 | | 2026-11-29 |
+| 107 | [One auth failure blocks every agent on a shared connection, with no way back but a new sign-in](#107-one-auth-failure-blocks-every-agent-on-a-shared-connection-with-no-way-back-but-a-new-sign-in) | fixed (`feee453263`, deployed 2026-11-29) | `fix/auth-false-positive` | | 2026-11-29 | | 2026-11-29 |
+| 108 | [Signing in to Claude again never shows a link, and fails silently](#108-signing-in-to-claude-again-never-shows-a-link-and-fails-silently) | fixed (`feee453263`, deployed 2026-11-29) | `fix/setup-token-login` | | 2026-11-29 | | 2026-11-29 |
+| 109 | [A run is killed 5 seconds after its result, taking its background tasks with it](#109-a-run-is-killed-5-seconds-after-its-result-taking-its-background-tasks-with-it) | fixed (`feee453263`, deployed 2026-11-29) | `fix/background-tasks` | | 2026-11-29 | | 2026-11-29 |
+| 110 | [An agent can't send finished work to another agent for review](#110-an-agent-cant-send-finished-work-to-another-agent-for-review) | fixed (`feee453263`, deployed 2026-11-29) | `fix/agent-review-handoff` | | 2026-11-29 | | 2026-11-29 |
+| 111 | [An agent handing its own task to another agent cancels its own run mid-request](#111-an-agent-handing-its-own-task-to-another-agent-cancels-its-own-run-mid-request) | fixed (`feee453263`, deployed 2026-11-29) | `fix/agent-review-handoff` | | 2026-11-29 | | 2026-11-29 |
+| 112 | [The agent page labels an unset engine "Default (ACP)"; runs use the CLI](#112-the-agent-page-labels-an-unset-engine-default-acp-runs-use-the-cli) | fixed (`feee453263`, deployed 2026-11-29) | `fix/engine-default` | | 2026-11-29 | | 2026-11-29 |
+| 113 | [An engine change is refused while the agent's connection needs reconnecting](#113-an-engine-change-is-refused-while-the-agents-connection-needs-reconnecting) | fixed (`feee453263`, deployed 2026-11-29) | `fix/engine-default` | | 2026-11-29 | | 2026-11-29 |
+| 114 | [Core tests fail inside an agent run on server1](#114-core-tests-fail-inside-an-agent-run-on-server1) | candidate |  | | 2026-11-29 | | |
 
 Entries 34–39 were the build plan's stage 2a list until Nov 16, 2026 (2a-1 to 2a-6). Its 2a-7, the
 plugin SDK link on Windows, is entry 4.
@@ -1864,6 +1873,13 @@ UUID worked.
   `taskId` paths already allow), for both create and update; and have `errorFromResponse` add the
   first validation issue's path and message to the tool error. A test for each in the MCP catalog
   tests.
+- **Fixed** 2026-11-29 (`ed3072c87`, [BRA-98](/BRA/issues/BRA-98)): both tools look a non-UUID
+  `parentId` up with `GET /issues/:id` and send its id; `errorFromResponse` appends the first
+  issue as `field: message` (e.g. "Validation error: parentId: Invalid UUID"). Tests in
+  `catalog.test.ts`, `caller.test.ts` and `paperclip-mcp-route.test.ts` (the real app).
+
+**Bug 105 is reserved** for `BRA-49-…` (a comment toasts twice), whose branch numbered its entry
+104 before `BRA-50-…` (the agent chat header) merged as 104. Renumber it to 105 when it merges.
 
 ### 104. Agent chat: the header scrolls away, and the thread and Activity column don't scroll on their own
 
@@ -1884,8 +1900,126 @@ Activity column didn't scroll on its own. Fixed on the task's branch.
   above its links. `ChatView.tsx` measures and scrolls `.ch-scroll` (following the newest, paging
   back, keeping your place when earlier messages load) and runs the read marker's check on its
   scroll. With the keyboard open, the page is the visible area's height (`layout/keyboard.css`),
-  which replaces the sticky composer's keyboard offset. On a phone the column stays a sheet.
+  which replaces the sticky composer's keyboard offset; on a phone main then drops the room it keeps
+  for the dock, which the keyboard covers. On a phone the column stays a sheet, and the dock no
+  longer slides away as you scroll the thread (it follows the window's scroll, which doesn't move).
 - **Test:** `ui-new/e2e/agent.spec.ts`, "the agent chat's header stays put while the thread scrolls
   on its own" (desktop and phone): with 40 messages the window doesn't scroll, the thread opens at
   its foot, and scrolling it to the top leaves the header and composer where they were; on desktop
   the Activity column runs to the page's foot.
+
+### 106. A failed run is read as "not logged in" when the agent's own output mentions authentication
+
+Found 2026-11-29 on server1. Grace's run `28504e19` failed for another reason (bug 109), and was
+sealed `claude_auth_required`. That one misreading set off bug 107.
+
+- **Problem:** `detectClaudeLoginRequired` (`packages/adapters/claude-local/src/server/parse.ts`)
+  matches its login-prompt words (`unauthorized`, `authentication required`, `login required`, …)
+  against every raw stdout line. In stream-json mode that includes the agent's own text and tool
+  results. The run had grepped server code containing `"Board authentication required"`. Most runs
+  also contain "unauthorized recipients" from a paperclip MCP tool description, so almost any failed
+  run could be misread.
+- **Likely fix:** match the login words only against what the CLI itself says about auth: the
+  failed result's fields, stderr, and stdout lines that aren't stream-json events.
+
+### 107. One auth failure blocks every agent on a shared connection, with no way back but a new sign-in
+
+Found 2026-11-29 on server1. After bug 106, the company's shared Claude subscription showed "Sign
+in again to restore this AI connection". Every run of all six agents then stopped at setup with
+"Reconnect or validate the selected AI account" (`configuration_incomplete`). Recovery kept waking
+Grace every 10–20 minutes and opened three reconnect requests. The credential itself was fine.
+
+- **Problem:** `markAuthenticationFailed` (`server/src/services/ai-connections.ts`) condemns the
+  connection on a single run's classification, with no check. `select` refuses every run while
+  health isn't ok. The usage and identity checks refuse to run in that state, and only a reconnect
+  with a new credential resets it.
+- **Likely fix:** check the stored credential before marking the connection failed, and add a
+  "Check connection" action that re-checks it and, on success, restores it the way a reconnect does.
+
+### 108. Signing in to Claude again never shows a link, and fails silently
+
+Found 2026-11-29 on server1. "Continue to sign-in" showed "Preparing the sign-in link…" until the
+user closed the dialog, and the attempt timed out unnoticed 30 minutes later.
+
+- **Problem:** the server runs `claude setup-token` and waits for `parseSetupTokenPrompt`
+  (`packages/adapters/claude-local/src/server/setup-token-parse.ts`) to find the sign-in URL. The
+  parser is strict, and was checked against CLI 2.1.19–2.1.291. The image installs
+  `@anthropic-ai/claude-code@latest` (`Dockerfile`), and server1 had 2.1.332. With no URL there is no
+  deadline, no log line and no error in the UI, and closing the dialog doesn't cancel the attempt.
+- **Likely fix:** update the parser from a 2.1.332 capture; log and fail the attempt when no URL
+  appears; show the error with a retry; cancel on close; pin the CLI version in the image.
+
+### 109. A run is killed 5 seconds after its result, taking its background tasks with it
+
+Found 2026-11-29 on server1: four of Grace's runs (`9aaf18c1`, `a6641a3e`, `76d16c2d`, `28504e19`)
+ended with exit 143 and liveness "unmanaged background task stopped; no durable live path".
+
+- **Problem:** Grace started the local checks as Bash background tasks and ended her turn waiting
+  for them. Claude Code keeps the process alive, and continues with a new turn when a task finishes.
+  But `claude_local` arms the runner's terminal-result cleanup (`execute.ts`, `hasTerminalResult`;
+  `packages/adapter-utils/src/server-utils.ts`), which stops the process group 5 s after the first
+  `result` event. The checks die, the run is sealed failed, recovery retries it, and the retry does
+  the same.
+- **Likely fix:** count a terminal result only once no background task is live, with a cap for a
+  task that never ends.
+
+### 110. An agent can't send finished work to another agent for review
+
+Found 2026-11-29 on server1. Ken, Ada and Dennis each finished a task Grace had asked to review.
+
+- **Problem:** `in_review` with Grace as assignee was refused ("must include a real review path",
+  `server/src/routes/issues.ts`). The accepted paths include a human assignee but not an agent.
+  `paperclip_block` naming Grace was refused too ("Agents may only name themselves as an unblock
+  owner"). Each agent fell back to reassigning the task as `todo`, which hit bug 111.
+- **Likely fix:** accept another active agent as the assignee of an `in_review` move, since that
+  agent owns the next action, and say so in the refusal and the paperclip skill.
+
+### 111. An agent handing its own task to another agent cancels its own run mid-request
+
+Found 2026-11-29 on server1, as the fallback in bug 110.
+
+- **Problem:** reassigning a task cancels the old assignee's running run first ("Cancelled before
+  issue reassignment", `issues.ts`), even when that run is the one asking. The calling agent's MCP
+  call then failed with "connection closed before the tool call was answered", though the update
+  landed. A human self-handoff (`isHumanSelfHandoff`) is already exempt.
+- **Likely fix:** exempt a handoff to an agent the same way, and still cancel when someone else
+  reassigns the task.
+
+### 112. The agent page labels an unset engine "Default (ACP)"; runs use the CLI
+
+Found 2026-11-29: Jim hired Dennis, and Dennis's page said "Default (ACP)". Dennis ran on the CLI,
+like every agent without an `engine`.
+
+- **Problem:** step 4b (`7356e52158`, 2026-11-20) made an unset engine mean the CLI in the resolver
+  (`acp.ts`) and the adapter doc. It didn't change the config schema's label and hint
+  (`packages/adapters/claude-local/src/server/config-schema.ts`), which ui-new shows for an unset
+  key. CLAUDE.md and two fork docs still said ACP too.
+- **Fix:** label it "Default (CLI)", with a test tying the label to the resolver, and correct the
+  docs.
+
+### 113. An engine change is refused while the agent's connection needs reconnecting
+
+Found 2026-11-29 on server1: switching Dennis to "Claude CLI" returned 422.
+
+- **Problem:** `PATCH /agents/:id` counts an `engine` change as a runtime selection change, so it
+  re-checks the agent's AI connection (`validateManagedAgentBinding` in
+  `server/src/routes/agents.ts`). With the connection in error after bug 107, that check refused
+  with "Reconnect or validate the selected AI account".
+- **Fix:** when the agent keeps its connection, that one refusal no longer blocks the save. Runs
+  still refuse the connection when they start, and a new binding is still checked. Test in
+  `agent-hire-ai-connections.test.ts` (extended tier).
+
+### 114. Core tests fail inside an agent run on server1
+
+Found 2026-11-29: Grace, checking bug 103 in her run, saw eight core files fail on `main` and on
+her branch alike: `adapter-cost-failure-paths`, `heartbeat-claude-run-context`,
+`claude-local-execute`, `issue-confirm-run-stopped-routes` and `sealed-run-github` (server), and
+`git-workspace-sync`, `github-launcher-sealed` and `workspace-git-stream` (adapter-utils). They
+still failed with `env -i`, so it isn't only environment variables: likely the container's files,
+git config or GitHub broker. The Runner's typecheck also needs `cargo`, and e2e needs Playwright's
+libraries, neither of which is in the image. She merged anyway and said so.
+
+- **Problem:** agents can't run the local checks cleanly in a run, so "the local checks passed" means
+  less when an agent merges.
+- **Likely fix:** find what those files read from the machine and isolate it, or give agent runs a
+  documented subset of checks that works there. Not started.

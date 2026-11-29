@@ -85,7 +85,8 @@ findings below are the evidence. They were first written as "CLAUDE.md, repo ski
 servers aren't used".
 
 The `claude_local` adapter has two engines: the CLI (`claude --print`, `engine: "cli"`) and ACP
-(`claude-agent-acp`), which is the **default** when an agent's config doesn't set `engine`. The full
+(`claude-agent-acp`). ACP was the **default** when an agent's config didn't set `engine`, until step 4b
+made it the CLI (2026-11-20). The full
 trace of a run, on both engines, with corrections to this section, is
 [claude-local-run.md](claude-local-run.md) (2026-11-17). On the CLI engine, the flags shut out what a normal Claude Code
 session loads (`packages/adapters/claude-local/src/server/execute.ts`, around lines 880–907):
@@ -681,8 +682,8 @@ Taken on adoption, 2026-11-17:
    adapters, and ACP's advantages are small changes on the CLI side (an env allowlist as in #20040;
    the other, loading the repo's and user's MCP servers, is no longer wanted since decision 8). CLI runs are also the ones a hot restart
    can adopt. Still to check in step 6: multi-turn chat through `--input-format stream-json`, where
-   ACP is naturally stronger. ACP stays in the tree, dormant. **Not switched yet** (2026-11-18): all
-   five agents on server1 have no `engine` set, so they run on ACP. Switching is the start of 4b.
+   ACP is naturally stronger. ACP stays in the tree, dormant. **Switched in 4b** (2026-11-20): an unset
+   `engine` now means the CLI, so the agents on server1, none of which set it, run on the CLI.
 
 Taken 2026-11-18:
 

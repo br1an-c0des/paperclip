@@ -9,13 +9,16 @@
 // `redirect_uri` value to the one observed callback. It rejects a look-alike
 // host, userinfo, an explicit port, a fragment, a duplicate key, an unexpected
 // added key, an invalid value, and an API-key-shaped value in the raw URL or in
-// any decoded query value. Different Claude CLI versions render the URL two ways:
+// any decoded query value. It also accepts the compact link `claude` 2.1.332
+// prints by default (see SETUP_TOKEN_COMPACT_AUTH_URL), with an exact shape of
+// its own. Different Claude CLI versions render the URL two ways:
 // a single OSC 8 hyperlink, or plain text with a hard line wrap and no
 // hyperlink. The parser reassembles the wrapped plain-text URL from the physical
 // lines and validates only the final reassembled string, so the login works on
 // every CLI version that keeps this flow shape. It binds the browser-code prompt
-// to the dedicated line after the URL block; a repeated URL line, a code-like
-// value on the wrong line, or an unrelated line cannot form a prompt.
+// to the dedicated line after the URL block, stepping over at most three short
+// hint lines; a line holding a URL or a code- or token-like value between them
+// breaks the bind.
 //
 // The token parser binds the token to the exact success record: it requires the
 // before-anchor line and the after-anchor line, in that order, exactly one time
@@ -46,6 +49,40 @@ export const SETUP_TOKEN_AUTH_URLS = [
   "https://claude.ai/oauth/authorize",
   "https://claude.com/cai/oauth/authorize",
 ] as const;
+
+// The compact sign-in link. `claude` 2.1.332 shortens the authorization URL to `https://claude.ai/oauth/authorize?<flags>
+// <code_challenge>`: `<flags>` is a base64url number whose bit 0 is the client
+// index and whose higher bits are the requested scopes, and the 43-character
+// PKCE challenge follows. The CLI compacts only a URL whose redirect_uri is the
+// manual callback, response_type is `code`, code is `true` and method is S256, so
+// a compact link implies the pinned callback; claude.ai expands it. The CLI skips
+// compaction when CLAUDE_CODE_FULL_SIGN_IN_LINK is set (see
+// {@link SETUP_TOKEN_LOGIN_ENV}), so the server normally receives the full URL; the
+// parser accepts the compact one too, so a CLI that ignores the variable still
+// works. Grounded on the `rst` function of the 2.1.332 binary.
+export const SETUP_TOKEN_COMPACT_AUTH_URL = "https://claude.ai/oauth/authorize";
+
+// The compact query: one or two flag characters and the 43-character challenge,
+// with nothing after it. The 2.1.332 setup-token link carries no other parameter.
+const COMPACT_QUERY_RE = /^([A-Za-z0-9_-]{1,2})([A-Za-z0-9_-]{43})$/;
+
+// The flag alphabet of the compact link, in digit order.
+const COMPACT_FLAG_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+
+// The scope order of the 2.1.332 compact flags: scope `i` is bit `i + 1`. The
+// parser requires the `user:inference` bit (scope 2), the one scope
+// `setup-token` asks for, and no bit past the known scopes.
+const COMPACT_SCOPE_COUNT = 11;
+const COMPACT_INFERENCE_BIT = 2 << 2;
+
+/**
+ * The environment the setup-token login runs with. CLAUDE_CODE_FULL_SIGN_IN_LINK
+ * makes 2.1.332 print the full authorization URL instead of the compact link, so
+ * the parser can validate every query value and pin the redirect_uri.
+ */
+export const SETUP_TOKEN_LOGIN_ENV: Readonly<Record<string, string>> = Object.freeze({
+  CLAUDE_CODE_FULL_SIGN_IN_LINK: "1",
+});
 
 // The lowercase host prefix of each accepted authorization URL. The parser
 // requires the raw URL candidate to start with one of these exact lowercase
@@ -181,9 +218,23 @@ const URL_PREAMBLE_RE = /the url below to sign in/i;
 // the line.
 const PROMPT_LINE_RE = /^Paste code here if prompted\b[\s>*]*$/;
 
-// The copy hint that `claude` 2.1.291 prints between the URL block and the
-// prompt. The parser skips this exact line and binds no value from it.
-const COPY_HINT_LINE_RE = /^Hold\s+Shift\s+while\s+selecting\s+to\s+use\s+your\s+terminal['’]s\s+native\s+copy\.?$/i;
+// A hint line between the URL block and the prompt, such as the copy hint that
+// `claude` 2.1.291 prints ("Hold Shift while selecting to use your terminal's
+// native copy"). A CLI version can add or reword such a line, so the parser does
+// not pin its text. It skips at most {@link MAX_HINT_LINES} lines that look like
+// short prose: at least two words, at most 160 characters, no URL scheme, and no
+// token-like run of 20 or more value characters. A line that could carry a URL, a
+// code or a token still breaks the bind.
+const HINT_LINE_RE = /^\S+(?:\s+\S+)+$/;
+const HINT_LINE_MAX_CHARS = 160;
+const URL_SCHEME_RE = /[a-z][a-z0-9+.-]*:\/\//i;
+const TOKEN_LIKE_RUN_RE = /[A-Za-z0-9_#-]{20,}/;
+const MAX_HINT_LINES = 3;
+
+function isHintLine(line: string): boolean {
+  return line.length <= HINT_LINE_MAX_CHARS && HINT_LINE_RE.test(line)
+    && !URL_SCHEME_RE.test(line) && !TOKEN_LIKE_RUN_RE.test(line);
+}
 
 // The maximum number of characters between the end of the URL preamble line and
 // the start of the URL. The Claude UI prints the URL right after the preamble.
@@ -334,9 +385,30 @@ function validateAuthUrl(candidate: string): string | null {
   if (parsed.username !== "" || parsed.password !== "") return null;
   if (parsed.port !== "" || parsed.hash !== "") return null;
   const pair = `${parsed.origin}${parsed.pathname}`;
+  if (pair === SETUP_TOKEN_COMPACT_AUTH_URL && isValidCompactLink(candidate)) return candidate;
   if (!SETUP_TOKEN_AUTH_URLS.includes(pair as (typeof SETUP_TOKEN_AUTH_URLS)[number])) return null;
   if (!hasValidQuery(parsed)) return null;
   return candidate;
+}
+
+/**
+ * Returns true when `candidate` is exactly a compact sign-in link (see {@link
+ * SETUP_TOKEN_COMPACT_AUTH_URL}): the claude.ai authorize URL, `?`, one or two
+ * flag characters, and a 43-character challenge, with nothing else. The flags
+ * must name client 0 (the Claude Code client; the console's second client is
+ * never compacted to claude.ai), include `user:inference`, and set no bit past
+ * the known scopes.
+ */
+function isValidCompactLink(candidate: string): boolean {
+  const prefix = `${SETUP_TOKEN_COMPACT_AUTH_URL}?`;
+  if (!candidate.startsWith(prefix)) return false;
+  const match = COMPACT_QUERY_RE.exec(candidate.slice(prefix.length));
+  if (!match) return false;
+  let flags = 0;
+  for (const char of match[1]) flags = flags * 64 + COMPACT_FLAG_ALPHABET.indexOf(char);
+  if ((flags & 1) !== 0) return false;
+  if ((flags & COMPACT_INFERENCE_BIT) === 0) return false;
+  return flags < 2 << COMPACT_SCOPE_COUNT;
 }
 
 /**
@@ -367,13 +439,13 @@ function reassembleUrl(lines: string[], startLine: number): SetupTokenUrlMatch |
  * line after the URL block. The parser reads the non-blank lines after the URL
  * end line. The Claude UI can emit one full URL line per wrapped display row, so
  * it repeats the same full authorization URL on a few consecutive lines. The
- * parser skips a line that repeats `url`. The `claude` 2.1.291 UI also prints a
- * copy hint before the prompt, so the parser skips a line that matches {@link
- * COPY_HINT_LINE_RE}. The parser then binds the prompt on the first non-blank
- * line that is not a repeat and not the copy hint. That line must match the
- * exact prompt shape. Returns null when that line is not the prompt.
+ * parser skips a line that repeats `url`. It also skips up to {@link
+ * MAX_HINT_LINES} short hint lines ({@link isHintLine}), such as the 2.1.291 copy
+ * hint. The first other non-blank line must match the exact prompt shape.
+ * Returns null when it does not.
  */
 function findBrowserCodePrompt(lines: string[], endLine: number, url: string): string | null {
+  let hints = 0;
   for (let i = endLine + 1; i < lines.length; i += 1) {
     const trimmed = lines[i].trim();
     if (trimmed.length === 0) continue;
@@ -381,8 +453,12 @@ function findBrowserCodePrompt(lines: string[], endLine: number, url: string): s
     // punctuation first, the same way the repeated-URL comparison needs, so a
     // repeated URL with a trailing punctuation mark still matches.
     if (trimmed.replace(TRAILING_PUNCTUATION_RE, "") === url) continue;
-    if (COPY_HINT_LINE_RE.test(trimmed)) continue;
-    return PROMPT_LINE_RE.test(trimmed) ? SETUP_TOKEN_PROMPT : null;
+    if (PROMPT_LINE_RE.test(trimmed)) return SETUP_TOKEN_PROMPT;
+    if (hints < MAX_HINT_LINES && isHintLine(trimmed)) {
+      hints += 1;
+      continue;
+    }
+    return null;
   }
   return null;
 }
@@ -426,6 +502,70 @@ export function parseSetupTokenPrompt(text: string): SetupTokenPrompt | null {
     if (prompt) return { url: match.url, prompt };
   }
   return null;
+}
+
+// --- Diagnostics for a login that shows no sign-in link ---------------------
+//
+// When the CLI never prints a sign-in link that the prompt parser accepts, the
+// server logs the CLI version and a short, redacted tail of what the CLI printed,
+// so the next format change is visible in the log instead of failing silently.
+// These two helpers are the only place the parser module returns text derived
+// from the input; the tail keeps no URL query, no long value and no token.
+
+const CLI_VERSION_RE = /Claude\s+Code\s+v?(\d+\.\d+\.\d+)/;
+
+/** The Claude Code version from the welcome banner (`Welcome to Claude Code v2.1.332`), or null. */
+export function parseSetupTokenCliVersion(text: string): string | null {
+  if (typeof text !== "string" || text.length === 0) return null;
+  return CLI_VERSION_RE.exec(stripTerminalControls(text))?.[1] ?? null;
+}
+
+// A URL in rendered text. The tail keeps its origin and path only.
+const URL_IN_TEXT_RE = /https?:\/\/[^\s]+/gi;
+// A run of value characters long enough to be a token, a code, a challenge or a
+// state value. The tail replaces each one.
+const LONG_VALUE_RUN_RE = /[A-Za-z0-9_-]{16,}/g;
+const API_KEY_ANYWHERE_RE = /sk-ant-\S*/gi;
+// The escape sequences the prompt normalizer leaves (`ESC 7`, `ESC 8`) and the
+// other control bytes.
+// eslint-disable-next-line no-control-regex
+const LEFTOVER_CONTROLS_RE = /\x1b[\x20-\x7e]?|[\x00-\x08\x0b-\x1f\x7f]/g;
+const DEFAULT_TAIL_CHARS = 600;
+
+function redactUrl(raw: string): string {
+  try {
+    const parsed = new URL(raw);
+    return `${parsed.origin}${parsed.pathname}${parsed.search || parsed.hash ? "?[redacted]" : ""}`;
+  } catch {
+    return "[url]";
+  }
+}
+
+/**
+ * Renders the end of a setup-token output stream for a log line: terminal
+ * controls removed, one line per rendered row joined with ` | `, spinner frames,
+ * border rows and repeated rows dropped, every URL cut to its origin and path,
+ * every long value run and API-key-shaped value replaced with `[redacted]`, and
+ * at most `maxChars` characters from the end.
+ */
+export function redactSetupTokenOutputTail(text: string, maxChars = DEFAULT_TAIL_CHARS): string {
+  if (typeof text !== "string" || text.length === 0) return "";
+  const rows: string[] = [];
+  for (const raw of stripTerminalControls(text).replace(/\r\n|\r/g, "\n").split("\n")) {
+    const row = raw
+      .replace(LEFTOVER_CONTROLS_RE, "")
+      .replace(API_KEY_ANYWHERE_RE, "[redacted]")
+      .replace(URL_IN_TEXT_RE, (url) => redactUrl(url))
+      .replace(LONG_VALUE_RUN_RE, "[redacted]")
+      .replace(/\s+/g, " ")
+      .trim();
+    // Spinner frames are one or two glyphs; border rows hold no letter or digit.
+    if (row.length <= 2 || !/[A-Za-z0-9]/.test(row)) continue;
+    if (rows[rows.length - 1] === row) continue;
+    rows.push(row);
+  }
+  const joined = rows.join(" | ");
+  return joined.length > maxChars ? `…${joined.slice(joined.length - maxChars)}` : joined;
 }
 
 // --- The success token parser ------------------------------------------------
