@@ -61,8 +61,9 @@ Claude agent can take, and **not the default one**:
   ≥24.11.0, the `@agentclientprotocol/claude-agent-acp` package) fails the run with
   `adapter_engine_unavailable` (`execute.ts:416-427`). `filesystemScope`/`networkScope`
   confinement requires `engine: "cli"` (`acp.ts:112-116`).
-- The adapter's own doc says so: "engine … defaults to ACP, including legacy unset/"auto" values"
-  (`packages/adapters/claude-local/src/index.ts:64`). The hire form only stores `engine` when you
+- The adapter's own doc says so: "engine … defaults to the CLI engine, including unset, "auto" and
+  unknown values" (`packages/adapters/claude-local/src/index.ts:65`). Until 2026-11-29 its config
+  schema still labelled the default "Default (ACP)" (bug 112). The hire form only stores `engine` when you
   pick one explicitly (`packages/adapters/claude-local/src/ui/build-config.ts:24-26`).
 - **Which path a given agent uses** is visible in each run's `adapter.invoke` event (run modal →
   Input): the CLI engine logs `command: claude` with `--print` args; the ACP engine logs
