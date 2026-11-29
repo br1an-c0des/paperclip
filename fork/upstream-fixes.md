@@ -144,7 +144,7 @@ Open bugs are also tasks in the paperclip fork project, labelled `bug`, each tit
 | 100 | [A GitHub connection's shared token never reaches runs](#100-a-github-connections-shared-token-never-reaches-runs) | fixed (`57eb4b0bc1`, deployed 2026-11-25) | `github-shared-token` | | 2026-11-25 | | 2026-11-25 |
 | 101 | [A task that has run can't be deleted](#101-a-task-that-has-run-cant-be-deleted) | fixed (`fec22ee0f7`, deployed 2026-11-26) | `fix/task-delete-references` | | 2026-11-26 | | 2026-11-26 |
 | 102 | [An approved permission request that didn't run gives no sign of it](#102-an-approved-permission-request-that-didnt-run-gives-no-sign-of-it) | fixed (`fec22ee0f7`, deployed 2026-11-26) | `fix/task-delete-references` | | 2026-11-26 | | 2026-11-26 |
-| 103 | [`paperclip_create_task` refuses a parent given as an identifier, with a bare "Validation error"](#103-paperclip_create_task-refuses-a-parent-given-as-an-identifier-with-a-bare-validation-error) | candidate | | | 2026-11-26 | | |
+| 103 | [`paperclip_create_task` refuses a parent given as an identifier, with a bare "Validation error"](#103-paperclip_create_task-refuses-a-parent-given-as-an-identifier-with-a-bare-validation-error) | fixed (`ed3072c87`) | `BRA-98-mcp-create-task-refuses-a-parent-given-as-bra-123-with-a-bare-validation-error` | | 2026-11-26 | | 2026-11-29 |
 
 Entries 34–39 were the build plan's stage 2a list until Nov 16, 2026 (2a-1 to 2a-6). Its 2a-7, the
 plugin SDK link on Windows, is entry 4.
@@ -1863,3 +1863,7 @@ UUID worked.
   `taskId` paths already allow), for both create and update; and have `errorFromResponse` add the
   first validation issue's path and message to the tool error. A test for each in the MCP catalog
   tests.
+- **Fixed** 2026-11-29 (`ed3072c87`, [BRA-98](/BRA/issues/BRA-98)): both tools look a non-UUID
+  `parentId` up with `GET /issues/:id` and send its id; `errorFromResponse` appends the first
+  issue as `field: message` (e.g. "Validation error: parentId: Invalid UUID"). Tests in
+  `catalog.test.ts`, `caller.test.ts` and `paperclip-mcp-route.test.ts` (the real app).

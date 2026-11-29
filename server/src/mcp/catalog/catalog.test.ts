@@ -112,6 +112,26 @@ describe("the Paperclip catalog", () => {
     expect(() => find("paperclip_update_task").input.parse({ taskId: "TES-1" })).toThrow();
   });
 
+  it("create_task and update_task take the parent as an identifier and send its id", async () => {
+    const respond = ({ method, path }: { method: string; path: string }) =>
+      method === "GET" && path === "/issues/TES-7" ? { id: TEST_TASK_ID, identifier: "TES-7" } : { id: "x" };
+    const created = await call("paperclip_create_task", { title: "Sub", parentId: "TES-7" }, respond);
+    expect(created.calls).toEqual([
+      { method: "GET", path: "/issues/TES-7" },
+      { method: "POST", path: `/companies/${TEST_COMPANY_ID}/issues`, body: { title: "Sub", parentId: TEST_TASK_ID } },
+    ]);
+    const moved = await call("paperclip_update_task", { taskId: "TES-1", parentId: "TES-7" }, respond);
+    expect(moved.calls).toEqual([
+      { method: "GET", path: "/issues/TES-7" },
+      { method: "PATCH", path: "/issues/TES-1", body: { parentId: TEST_TASK_ID } },
+    ]);
+    // A UUID goes straight through, and null still clears the parent.
+    expect((await call("paperclip_create_task", { title: "Sub", parentId: TEST_TASK_ID })).calls)
+      .toEqual([{ method: "POST", path: `/companies/${TEST_COMPANY_ID}/issues`, body: { title: "Sub", parentId: TEST_TASK_ID } }]);
+    expect((await call("paperclip_update_task", { taskId: "TES-1", parentId: null })).calls)
+      .toEqual([{ method: "PATCH", path: "/issues/TES-1", body: { parentId: null } }]);
+  });
+
   it("update_task with onlyIfProvisional sets only a provisional title, through the title route", async () => {
     const { calls, result } = await call("paperclip_update_task", { taskId: "TES-1", title: "Fix sign-in", onlyIfProvisional: true },
       () => ({ id: "t1", title: "Fix sign-in", titleNeedsGeneration: false, changed: true }));
@@ -163,10 +183,10 @@ describe("the Paperclip catalog", () => {
 
   it("creates a task in the caller's company with labels and blockers", async () => {
     const { calls } = await call("paperclip_create_task", {
-      title: "Write tests", parentId: "TES-1", assigneeAgentId: "66666666-6666-4666-8666-666666666666", blockedByTaskIds: [],
+      title: "Write tests", parentId: TEST_TASK_ID, assigneeAgentId: "66666666-6666-4666-8666-666666666666", blockedByTaskIds: [],
     });
     expect(calls).toEqual([{ method: "POST", path: `/companies/${TEST_COMPANY_ID}/issues`, body: {
-      title: "Write tests", parentId: "TES-1", assigneeAgentId: "66666666-6666-4666-8666-666666666666", blockedByIssueIds: [],
+      title: "Write tests", parentId: TEST_TASK_ID, assigneeAgentId: "66666666-6666-4666-8666-666666666666", blockedByIssueIds: [],
     } }]);
   });
 
