@@ -57,7 +57,7 @@ Open bugs are also tasks in the paperclip fork project, labelled `bug`, each tit
 | 13 | [Include `executionBlocker` on compact issues](#13-include-executionblocker-on-compact-issues) | moved to [F12](../ui-new/docs/build-plan.md#317-smaller-feature-ideas) | | | 2026-10-28 | | |
 | 14 | [Let Keep take an item off the attention feed's aging shelf](#14-let-keep-take-an-item-off-the-attention-feeds-aging-shelf) | candidate | | | 2026-10-28 | | |
 | 15 | [Don't return agent credentials in plain text from the join request list](#15-dont-return-agent-credentials-in-plain-text-from-the-join-request-list) | candidate | | | 2026-10-28 | | |
-| 16 | [Don't merge keyless cases of the same type](#16-dont-merge-keyless-cases-of-the-same-type) | candidate | | | 2026-10-29 | | |
+| 16 | [Don't merge keyless cases of the same type](#16-dont-merge-keyless-cases-of-the-same-type) | fixed (`6acc4a999`) | `BRA-99-bug-16-a-second-keyless-case-of-a-type-overwrites-the-first` | | 2026-10-29 | | 2026-11-30 |
 | 17 | [Log activity when a case is created, edited or linked](#17-log-activity-when-a-case-is-created-edited-or-linked) | candidate | | | 2026-10-29 | | |
 | 18 | [Let a stalled status card setup be retried](#18-let-a-stalled-status-card-setup-be-retried) | candidate | | | 2026-10-29 | | |
 | 19 | [Return `lastExternalCommentAt` on chats as an ISO date](#19-return-lastexternalcommentat-on-chats-as-an-iso-date) | candidate | | | 2026-11-02 | | |
@@ -65,7 +65,7 @@ Open bugs are also tasks in the paperclip fork project, labelled `bug`, each tit
 | 21 | [Let a Paperclip Runner run finish after it writes a status card](#21-let-a-paperclip-runner-run-finish-after-it-writes-a-status-card) | candidate | | | 2026-11-02 | | |
 | 22 | [Record a run's usage in the status card ledger](#22-record-a-runs-usage-in-the-status-card-ledger) | candidate | | | 2026-11-02 | | |
 | 23 | [Close a status card's setup task when a legacy run finishes the card](#23-close-a-status-cards-setup-task-when-a-legacy-run-finishes-the-card) | candidate | | | 2026-11-02 | | |
-| 24 | [Keep `displayStatus` in compact issue lists](#24-keep-displaystatus-in-compact-issue-lists) | candidate | | | 2026-11-05 | | |
+| 24 | [Keep `displayStatus` in compact issue lists](#24-keep-displaystatus-in-compact-issue-lists) | fixed (`9073dba6e`) | `BRA-100-bug-24-compact-task-lists-show-a-monitored-task-as-in-progress` | | 2026-11-05 | | 2026-11-30 |
 | 25 | [Use one effort key for Grok on the Paperclip Runner](#25-use-one-effort-key-for-grok-on-the-paperclip-runner) | candidate | | | 2026-11-05 | | |
 | 26 | [Don't mark a blocker `attention_required` with nothing to attend to](#26-dont-mark-a-blocker-attention_required-with-nothing-to-attend-to) | candidate | | | 2026-11-05 | | |
 | 27 | [Kitchen Sink example: hide config-gated items until the config loads](#27-kitchen-sink-example-hide-config-gated-items-until-the-config-loads) | candidate | | | 2026-11-09 | | |
@@ -145,6 +145,8 @@ Open bugs are also tasks in the paperclip fork project, labelled `bug`, each tit
 | 101 | [A task that has run can't be deleted](#101-a-task-that-has-run-cant-be-deleted) | fixed (`fec22ee0f7`, deployed 2026-11-26) | `fix/task-delete-references` | | 2026-11-26 | | 2026-11-26 |
 | 102 | [An approved permission request that didn't run gives no sign of it](#102-an-approved-permission-request-that-didnt-run-gives-no-sign-of-it) | fixed (`fec22ee0f7`, deployed 2026-11-26) | `fix/task-delete-references` | | 2026-11-26 | | 2026-11-26 |
 | 103 | [`paperclip_create_task` refuses a parent given as an identifier, with a bare "Validation error"](#103-paperclip_create_task-refuses-a-parent-given-as-an-identifier-with-a-bare-validation-error) | fixed (`ed3072c87`) | `BRA-98-mcp-create-task-refuses-a-parent-given-as-bra-123-with-a-bare-validation-error` | | 2026-11-26 | | 2026-11-29 |
+| 104 | [A comment on a task toasts twice, and system changes toast](#104-a-comment-on-a-task-toasts-twice-and-system-changes-toast) | fixed (`f4835f852`) | `BRA-49-commenting-on-a-task-sends-two-notifications-system-changes-shouldn-t-notify` | | 2026-11-27 | | 2026-11-29 |
+| 105 | [Agent chat: the header scrolls away, and the thread and Activity column don't scroll on their own](#105-agent-chat-the-header-scrolls-away-and-the-thread-and-activity-column-dont-scroll-on-their-own) | fixed (`da7e0d6c1`) | `BRA-50-agent-chat-the-header-scrolls-away-and-the-chat-and-activity-sidebar-don-t-scroll-separately` | | 2026-11-29 | | 2026-11-30 |
 | 106 | [A failed run is read as "not logged in" when the agent's own output mentions authentication](#106-a-failed-run-is-read-as-not-logged-in-when-the-agents-own-output-mentions-authentication) | fixed (`feee453263`, deployed 2026-11-29) | `fix/auth-false-positive` | | 2026-11-29 | | 2026-11-29 |
 | 107 | [One auth failure blocks every agent on a shared connection, with no way back but a new sign-in](#107-one-auth-failure-blocks-every-agent-on-a-shared-connection-with-no-way-back-but-a-new-sign-in) | fixed (`feee453263`, deployed 2026-11-29) | `fix/auth-false-positive` | | 2026-11-29 | | 2026-11-29 |
 | 108 | [Signing in to Claude again never shows a link, and fails silently](#108-signing-in-to-claude-again-never-shows-a-link-and-fails-silently) | fixed (`feee453263`, deployed 2026-11-29) | `fix/setup-token-login` | | 2026-11-29 | | 2026-11-29 |
@@ -154,6 +156,8 @@ Open bugs are also tasks in the paperclip fork project, labelled `bug`, each tit
 | 112 | [The agent page labels an unset engine "Default (ACP)"; runs use the CLI](#112-the-agent-page-labels-an-unset-engine-default-acp-runs-use-the-cli) | fixed (`feee453263`, deployed 2026-11-29) | `fix/engine-default` | | 2026-11-29 | | 2026-11-29 |
 | 113 | [An engine change is refused while the agent's connection needs reconnecting](#113-an-engine-change-is-refused-while-the-agents-connection-needs-reconnecting) | fixed (`feee453263`, deployed 2026-11-29) | `fix/engine-default` | | 2026-11-29 | | 2026-11-29 |
 | 114 | [Core tests fail inside an agent run on server1](#114-core-tests-fail-inside-an-agent-run-on-server1) | candidate |  | | 2026-11-29 | | |
+| 115 | [Opening a task in ui-new doesn't mark it read](#115-opening-a-task-in-ui-new-doesnt-mark-it-read) | fixed (`e0cd29de5`) | `BRA-48-recent-tasks-the-read-dot-doesn-t-behave-as-expected` | | 2026-11-29 | | 2026-11-29 |
+| 116 | [A comment toast has no snippet in authenticated mode](#116-a-comment-toast-has-no-snippet-in-authenticated-mode) | candidate | | | 2026-11-29 | | |
 
 Entries 34–39 were the build plan's stage 2a list until Nov 16, 2026 (2a-1 to 2a-6). Its 2a-7, the
 plugin SDK link on Windows, is entry 4.
@@ -373,6 +377,9 @@ Found building cases into `ui-new`'s task views (M7, 2026-10-29).
   first whether a keyless case is meant to be a singleton per type (docs, `cases-schemas.ts`, tests).
 - **Fork workaround:** none; `ui-new` doesn't create cases directly (Start a case goes through the
   task description, decision F).
+- **Fixed** 2026-11-30 (`6acc4a999`, [BRA-99](/BRA/issues/BRA-99)), not yet deployed. Only a `key` makes a
+  create an upsert; a keyless create always inserts. Upstream's test asserting keyless upsert is
+  replaced. The upsert path checks `parentCaseId` against the existing case.
 
 ### 17. Log activity when a case is created, edited or linked
 
@@ -478,6 +485,10 @@ Found in the Nov 5 integration round (U1, Monitoring status).
   field, and stops once the server sends it. Since the Nov 7 sync (#19453) every in-progress task
   without a run projects to another status, so this extra read now carries more weight: it runs on
   every list refetch and returns full rows.
+- **Fixed** 2026-11-30 (`9073dba6e`, [BRA-100](/BRA/issues/BRA-100)), not yet deployed.
+  `toCompactIssue` copies `displayStatus`, so the `compact`, `rows` and `index` views and
+  `/inbox/mine` carry it. Route test in `server/src/__tests__/issue-display-status.test.ts`.
+  `withMonitoring` and `markMonitoring` are gone from ui-new, so a list is one read again.
 
 ### 25. Use one effort key for Grok on the Paperclip Runner
 
@@ -1877,8 +1888,61 @@ UUID worked.
   issue as `field: message` (e.g. "Validation error: parentId: Invalid UUID"). Tests in
   `catalog.test.ts`, `caller.test.ts` and `paperclip-mcp-route.test.ts` (the real app).
 
-**Bug 104 is taken twice** on unmerged branches: `BRA-49-…` (a comment toasts twice) and `BRA-50-…`
-(the agent chat header). Whichever merges second renumbers its entry to 105.
+### 104. A comment on a task toasts twice, and system changes toast
+
+Found 2026-11-27 on server1 ([BRA-49](/BRA/issues/BRA-49)): a comment on a task raised two
+toasts, one for the comment and one for an update, and changes the system made (reopening a task
+for a deferred comment wake, the ownership reconciler, recovery) raised "System updated…" toasts.
+
+- **Problem, part 1:** a comment that changes the task (`PATCH /issues/:id` with a `comment`,
+  which is how `paperclip_finish`, `paperclip_block` and `paperclip_update_task` post their
+  summaries, or a comment that reopens or auto-approves the task) logs an `issue.updated` with
+  `details.source: "comment"` (or `"auto_approval_comment"`) next to its `issue.comment_added`.
+  Only `ui-new`'s `activityToast` dropped that update, by reading `details.source`. In
+  `authenticated` mode, which server1 runs, the live-events socket strips `details` from every
+  `activity.logged` event (`server/src/realtime/live-events-ws.ts`), so the check never matched
+  and both events toasted.
+- **Problem, part 2:** nothing kept system-actor activity (`actorType: "system"`) from toasting.
+  `taskToastEligible` (`server/src/realtime/task-toast-eligibility.ts`) only asks whether the
+  viewer took part in the task, so a system change on a task the viewer had touched toasted as
+  "System updated…".
+- **Fix:** `taskActivityNeverToasts` in `task-toast-eligibility.ts` makes any system-actor
+  activity, and an `issue.updated` whose source is a comment, ineligible for every viewer.
+  `createLiveEventDelivery`'s `decorate` now also gets the event as published, and the socket
+  judges eligibility on that, so the rule sees `details` that the viewer's copy no longer has.
+  Tests in `server/src/__tests__/task-toast-eligibility.test.ts` and
+  `server/src/__tests__/live-events-toast.test.ts`; `doc/TOASTS.md` updated.
+- **Fixed** 2026-11-29 (`f4835f852`, [BRA-49](/BRA/issues/BRA-49)), not yet deployed.
+- **Left as is:** in `authenticated` mode the comment toast has no snippet, because `bodySnippet`
+  is in the `details` the socket strips (recorded separately).
+
+### 105. Agent chat: the header scrolls away, and the thread and Activity column don't scroll on their own
+
+Found 2026-11-29 ([BRA-50](/BRA/issues/BRA-50)): on an agent's chat page the whole window
+scrolled, so the header with the agent's name went off the top as you read up the thread, and the
+Activity column didn't scroll on its own.
+
+- **Problem:** the chat was built to scroll the window (`ui-new/src/chat/Chat.css`): the shell
+  grows with its content (`grid-template-rows: minmax(100dvh, auto)` in `layout/Shell.css`), the
+  composer was `position: sticky` at the window's foot, and the Activity column was a sticky box
+  capped at the window's height that scrolled as a whole, head included. `ChatView.tsx` followed the
+  newest message and paged back with `window.scrollY` and `window.scrollTo`.
+- **Fix:** the layout chain, from the shell down. On the chat page the shell is the window's height,
+  like a docked panel's (`.shell:has(> .shell-main > .ch)`), main's children share it, and `.ch`
+  takes what the header leaves (`flex: 1; min-height: 0`). The thread scrolls in a new `.ch-scroll`
+  between the search row and the composer, which are ordinary flex rows now; the Activity column
+  stretches to the page's height and its sections scroll in a new `.ch-side-body` under its head and
+  above its links. `ChatView.tsx` measures and scrolls `.ch-scroll` (following the newest, paging
+  back, keeping your place when earlier messages load) and runs the read marker's check on its
+  scroll. With the keyboard open, the page is the visible area's height (`layout/keyboard.css`),
+  which replaces the sticky composer's keyboard offset; on a phone main then drops the room it keeps
+  for the dock, which the keyboard covers. On a phone the column stays a sheet, and the dock no
+  longer slides away as you scroll the thread (it follows the window's scroll, which doesn't move).
+- **Test:** `ui-new/e2e/agent.spec.ts`, "the agent chat's header stays put while the thread scrolls
+  on its own" (desktop and phone): with 40 messages the window doesn't scroll, the thread opens at
+  its foot, and scrolling it to the top leaves the header and composer where they were; on desktop
+  the Activity column runs to the page's foot.
+- **Fixed** 2026-11-30 (`da7e0d6c1`, [BRA-50](/BRA/issues/BRA-50)), not yet deployed.
 
 ### 106. A failed run is read as "not logged in" when the agent's own output mentions authentication
 
@@ -1995,3 +2059,31 @@ libraries, neither of which is in the image. She merged anyway and said so.
   less when an agent merges.
 - **Likely fix:** find what those files read from the machine and isolate it, or give agent runs a
   documented subset of checks that works there. Not started.
+
+### 115. Opening a task in ui-new doesn't mark it read
+
+Found 2026-11-29 ([BRA-48](/BRA/issues/BRA-48)): the unread dot on the nav's Recent tasks never
+cleared when you opened the task.
+
+- **Problem:** the old UI's task page marked a task read on open (`IssueDetail.tsx`
+  `markIssueRead`, at `upstream-freeze`); ui-new never ported that step, so only the Inbox marked
+  tasks read. The nav's dot and the Inbox share the server's rule (`unreadForUserCondition`), so
+  the two agreed; nothing told the server a task had been opened.
+- **Fix:** `useMarkReadOnOpen` (`ui-new/src/tasks/mark-read.ts`), called from `TaskSections.tsx`,
+  sends `POST /issues/:id/read` once per opening (not for chats) and refreshes the Inbox lists, nav
+  badges and recent-task summaries. Test in `ui-new/src/layout/RecentTasks.read.test.tsx`.
+- **Left as is:** status changes by others don't make a task unread (the server's rule counts
+  comments from others and requests); a comment that arrives while the task is open still leaves it
+  unread until the next opening (follow-up task).
+
+### 116. A comment toast has no snippet in authenticated mode
+
+Found 2026-11-29 by Ken while fixing bug 104 ([BRA-49](/BRA/issues/BRA-49)).
+
+- **Problem:** `ui-new`'s `activityToast` (`ui-new/src/lib/live-toasts.ts`) shows the start of a
+  comment from `details.bodySnippet`. In `authenticated` mode, which server1 runs, the live-events
+  socket sends `activity.logged` with only a few named fields and no `details`
+  (`server/src/realtime/live-events-ws.ts`), so a comment toast says who commented but never what.
+- **Likely fix:** have the socket add the snippet for `issue.comment_added`, the way it adds the
+  toast identity (`activityToastIdentity`): the task read check already authorizes the viewer to
+  see the task's comments. A test in `live-events-toast.test.ts`. Not started.

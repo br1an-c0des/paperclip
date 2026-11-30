@@ -164,150 +164,152 @@ export function ChatActivity(props: {
         </Show>
       </div>
 
-      <Show
-        when={props.replyRuns[0]}
-        fallback={
-          <Show
-            when={work()}
-            fallback={
-              <section class="ch-now" aria-label="Right now">
-                <span class="ch-now-kicker">
-                  <Capsule gradient={props.agent.status === "paused" ? "ember" : "ash"} size="tiny" />
-                  {props.agent.status === "paused" ? "Paused" : "Idle"}
-                </span>
-                <Show when={props.agent.status === "paused"} fallback={
-                  <span class="info-line">
-                    <span class="ch-now-title">Nothing running</span>
-                    <InfoTip label="About when it runs">It runs when you message it or assign it work, and on its heartbeat timer if it has one.</InfoTip>
+      <div class="ch-side-body">
+        <Show
+          when={props.replyRuns[0]}
+          fallback={
+            <Show
+              when={work()}
+              fallback={
+                <section class="ch-now" aria-label="Right now">
+                  <span class="ch-now-kicker">
+                    <Capsule gradient={props.agent.status === "paused" ? "ember" : "ash"} size="tiny" />
+                    {props.agent.status === "paused" ? "Paused" : "Idle"}
                   </span>
-                }>
-                  <span class="ch-now-title">Nothing running</span>
-                  <span class="ch-muted">Resume it under Manage agent to chat.</span>
-                </Show>
-                <Show when={props.agent.status !== "paused" && props.agent.status !== "terminated"}>
+                  <Show when={props.agent.status === "paused"} fallback={
+                    <span class="info-line">
+                      <span class="ch-now-title">Nothing running</span>
+                      <InfoTip label="About when it runs">It runs when you message it or assign it work, and on its heartbeat timer if it has one.</InfoTip>
+                    </span>
+                  }>
+                    <span class="ch-now-title">Nothing running</span>
+                    <span class="ch-muted">Resume it under Manage agent to chat.</span>
+                  </Show>
+                  <Show when={props.agent.status !== "paused" && props.agent.status !== "terminated"}>
+                    <div class="ch-now-actions">
+                      <button type="button" class="ch-pill-btn" onClick={() => void runNow()}>
+                        Run now
+                      </button>
+                    </div>
+                  </Show>
+                </section>
+              }
+            >
+              {(run) => (
+                <section class="ch-now ch-now--live" aria-label="Right now">
+                  <span class="ch-now-kicker">
+                    <Capsule gradient="ion" size="tiny" live={!startWait(run(), workWait())} queued={!!startWait(run(), workWait())} />
+                    {startWait(run(), workWait()) ? "Waiting" : "Working now"}
+                  </span>
+                  <Show when={workTask.data} fallback={<span class="ch-now-title">On a task</span>}>
+                    {(task) => (
+                      <button type="button" class="ch-now-title ch-link" onClick={() => openTask(task())}>
+                        <span class="mono">{task().identifier}</span> · {task().title}
+                      </button>
+                    )}
+                  </Show>
+                  <span class="ch-muted">
+                    {/* No "Queued" while the run is admitted, and no time until it has started; only a named hold or the agent's line says so (U120, U151). */}
+                    <Show when={startWait(run(), workWait())} fallback={run().startedAt ? `Started ${since(run()) ?? "just now"} ago` : "Starting"}>
+                      {(wait) => <WaitLine wait={wait()} />}
+                    </Show>
+                  </span>
                   <div class="ch-now-actions">
-                    <button type="button" class="ch-pill-btn" onClick={() => void runNow()}>
-                      Run now
+                    <button type="button" class="ch-pill-btn" onClick={() => commands.openRunModal(run().id)}>
+                      Watch run
+                    </button>
+                    <button type="button" class="ch-pill-btn ch-pill-btn--stop" disabled={stopping().has(run().id)} onClick={() => void stop(run())}>
+                      <Square size={11} aria-hidden="true" />
+                      {stopLabel(run().status, stopping().has(run().id))}
                     </button>
                   </div>
+                </section>
+              )}
+            </Show>
+          }
+        >
+          {(run) => (
+            <section class="ch-now ch-now--live" aria-label="Right now">
+              <span class="ch-now-kicker">
+                <Capsule gradient="ion" size="tiny" live={!startWait(run(), replyWait())} queued={!!startWait(run(), replyWait())} />
+                {startWait(run(), replyWait()) ? "Waiting" : "Working now"}
+              </span>
+              <span class="ch-now-title">Replying to you in this chat</span>
+              <span class="ch-muted">
+                <Show when={startWait(run(), replyWait())} fallback={run().startedAt ? `Started ${since(run()) ?? "just now"} ago by your message` : "From your message"}>
+                  {(wait) => <WaitLine wait={wait()} />}
                 </Show>
-              </section>
-            }
-          >
-            {(run) => (
-              <section class="ch-now ch-now--live" aria-label="Right now">
-                <span class="ch-now-kicker">
-                  <Capsule gradient="ion" size="tiny" live={!startWait(run(), workWait())} queued={!!startWait(run(), workWait())} />
-                  {startWait(run(), workWait()) ? "Waiting" : "Working now"}
-                </span>
-                <Show when={workTask.data} fallback={<span class="ch-now-title">On a task</span>}>
-                  {(task) => (
-                    <button type="button" class="ch-now-title ch-link" onClick={() => openTask(task())}>
-                      <span class="mono">{task().identifier}</span> · {task().title}
-                    </button>
-                  )}
-                </Show>
-                <span class="ch-muted">
-                  {/* No "Queued" while the run is admitted, and no time until it has started; only a named hold or the agent's line says so (U120, U151). */}
-                  <Show when={startWait(run(), workWait())} fallback={run().startedAt ? `Started ${since(run()) ?? "just now"} ago` : "Starting"}>
-                    {(wait) => <WaitLine wait={wait()} />}
-                  </Show>
-                </span>
-                <div class="ch-now-actions">
-                  <button type="button" class="ch-pill-btn" onClick={() => commands.openRunModal(run().id)}>
-                    Watch run
-                  </button>
-                  <button type="button" class="ch-pill-btn ch-pill-btn--stop" disabled={stopping().has(run().id)} onClick={() => void stop(run())}>
-                    <Square size={11} aria-hidden="true" />
-                    {stopLabel(run().status, stopping().has(run().id))}
-                  </button>
-                </div>
-              </section>
-            )}
-          </Show>
-        }
-      >
-        {(run) => (
-          <section class="ch-now ch-now--live" aria-label="Right now">
-            <span class="ch-now-kicker">
-              <Capsule gradient="ion" size="tiny" live={!startWait(run(), replyWait())} queued={!!startWait(run(), replyWait())} />
-              {startWait(run(), replyWait()) ? "Waiting" : "Working now"}
-            </span>
-            <span class="ch-now-title">Replying to you in this chat</span>
-            <span class="ch-muted">
-              <Show when={startWait(run(), replyWait())} fallback={run().startedAt ? `Started ${since(run()) ?? "just now"} ago by your message` : "From your message"}>
-                {(wait) => <WaitLine wait={wait()} />}
-              </Show>
-            </span>
-            <div class="ch-now-actions">
-              <button type="button" class="ch-pill-btn ch-pill-btn--stop" disabled={stopping().has(run().id)} onClick={() => void stop(run())}>
-                <Square size={11} aria-hidden="true" />
-                {stopLabel(run().status, stopping().has(run().id))}
-              </button>
-            </div>
-          </section>
-        )}
-      </Show>
-
-      {/* The chat's context window and Compact now (U58, tasks/TaskContext.tsx). */}
-      <Show when={props.chatId}>{(chatId) => <ChatContextSection chatId={chatId()} agentId={props.agent.id} />}</Show>
-
-      <section class="ch-side-sec" aria-labelledby={`ch-next-${props.agent.id}`}>
-        <h3 class="disp" id={`ch-next-${props.agent.id}`}>
-          Up next
-        </h3>
-        <ul class="ch-next">
-          <For each={upNext.data ?? []} fallback={<li class="ch-muted">{readNote(upNext, "Nothing waiting.")}</li>}>
-            {(task) => (
-              <li>
-                <button type="button" class="ch-next-row" onClick={() => openTask(task)}>
-                  <span class="mono ch-muted">{task.identifier}</span>
-                  <span class="ch-ellipsis">{task.title}</span>
+              </span>
+              <div class="ch-now-actions">
+                <button type="button" class="ch-pill-btn ch-pill-btn--stop" disabled={stopping().has(run().id)} onClick={() => void stop(run())}>
+                  <Square size={11} aria-hidden="true" />
+                  {stopLabel(run().status, stopping().has(run().id))}
                 </button>
-              </li>
-            )}
-          </For>
-        </ul>
-      </section>
-
-      {props.documents}
-
-      <div class="ch-side-sec ch-tl">
-        <For each={days()} fallback={<p class="ch-muted">{readNote(activity, "No activity yet.", { loading: "Loading activity…" })}</p>}>
-          {(group) => (
-            <section aria-label={group.day}>
-              <h3 class="disp">{group.day}</h3>
-              <ol>
-                <For each={group.lines}>
-                  {(line) => {
-                    const Icon = line.chat ? MessageCircle : ICONS[line.tone];
-                    return (
-                      <li>
-                        <span class={`ch-tl-icon ch-tl-icon--${line.chat ? "run" : line.tone}`} aria-hidden="true">
-                          <Icon size={13} />
-                        </span>
-                        <div class="ch-tl-text">
-                          <span>{line.who === props.agent.name ? "" : `${line.who} `}</span>
-                          {line.who === props.agent.name ? line.verb.charAt(0).toUpperCase() + line.verb.slice(1) : line.verb}{" "}
-                          <Show when={line.href} fallback={<span class="ch-tl-target">{line.target}</span>}>
-                            {(href) => (
-                              <A class="ch-tl-target" href={`/${company().issuePrefix}${href()}`}>
-                                {line.target}
-                              </A>
-                            )}
-                          </Show>
-                        </div>
-                        <time class="ch-muted" datetime={line.at}>
-                          {group.day === "Today" ? agoLabel(line.at, new Date(now())).replace(" ago", "") : messageTime(line.at)}
-                        </time>
-                      </li>
-                    );
-                  }}
-                </For>
-              </ol>
+              </div>
             </section>
           )}
-        </For>
+        </Show>
+
+        {/* The chat's context window and Compact now (U58, tasks/TaskContext.tsx). */}
+        <Show when={props.chatId}>{(chatId) => <ChatContextSection chatId={chatId()} agentId={props.agent.id} />}</Show>
+
+        <section class="ch-side-sec" aria-labelledby={`ch-next-${props.agent.id}`}>
+          <h3 class="disp" id={`ch-next-${props.agent.id}`}>
+            Up next
+          </h3>
+          <ul class="ch-next">
+            <For each={upNext.data ?? []} fallback={<li class="ch-muted">{readNote(upNext, "Nothing waiting.")}</li>}>
+              {(task) => (
+                <li>
+                  <button type="button" class="ch-next-row" onClick={() => openTask(task)}>
+                    <span class="mono ch-muted">{task.identifier}</span>
+                    <span class="ch-ellipsis">{task.title}</span>
+                  </button>
+                </li>
+              )}
+            </For>
+          </ul>
+        </section>
+
+        {props.documents}
+
+        <div class="ch-side-sec ch-tl">
+          <For each={days()} fallback={<p class="ch-muted">{readNote(activity, "No activity yet.", { loading: "Loading activity…" })}</p>}>
+            {(group) => (
+              <section aria-label={group.day}>
+                <h3 class="disp">{group.day}</h3>
+                <ol>
+                  <For each={group.lines}>
+                    {(line) => {
+                      const Icon = line.chat ? MessageCircle : ICONS[line.tone];
+                      return (
+                        <li>
+                          <span class={`ch-tl-icon ch-tl-icon--${line.chat ? "run" : line.tone}`} aria-hidden="true">
+                            <Icon size={13} />
+                          </span>
+                          <div class="ch-tl-text">
+                            <span>{line.who === props.agent.name ? "" : `${line.who} `}</span>
+                            {line.who === props.agent.name ? line.verb.charAt(0).toUpperCase() + line.verb.slice(1) : line.verb}{" "}
+                            <Show when={line.href} fallback={<span class="ch-tl-target">{line.target}</span>}>
+                              {(href) => (
+                                <A class="ch-tl-target" href={`/${company().issuePrefix}${href()}`}>
+                                  {line.target}
+                                </A>
+                              )}
+                            </Show>
+                          </div>
+                          <time class="ch-muted" datetime={line.at}>
+                            {group.day === "Today" ? agoLabel(line.at, new Date(now())).replace(" ago", "") : messageTime(line.at)}
+                          </time>
+                        </li>
+                      );
+                    }}
+                  </For>
+                </ol>
+              </section>
+            )}
+          </For>
+        </div>
       </div>
 
       <div class="ch-side-foot">

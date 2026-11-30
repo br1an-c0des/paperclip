@@ -4,8 +4,7 @@ import "./keyboard.css";
  * Composers above the on-screen keyboard (U166, upstream #19725): on a tablet or a phone the
  * keyboard covers the bottom of the page without resizing it. Safari and Chrome shrink only the
  * visual viewport, so `100dvh` boxes (the docked task panel, the task page's sections, the task
- * modal) keep their composer under the keyboard, and the chat's sticky composer sticks to an edge
- * the keyboard hides.
+ * modal, the agent chat's page) keep their composer under the keyboard.
  *
  * `watchKeyboard()` follows `window.visualViewport`. While the keyboard is open it puts
  * `data-keyboard="open"` on <html>, with the visible area as `--vv-height` and `--vv-top` and the
