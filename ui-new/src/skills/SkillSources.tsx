@@ -259,7 +259,7 @@ function AddSourceDialog(props: { open: boolean; onOpenChange: (open: boolean) =
     setError(null);
     try {
       const chosen = connection() && connections().some((entry) => entry.id === connection()) ? connection() : null;
-      const discovery = await live.scan({ repositoryUrl: repositoryUrl(url()), trackingRef: branch().trim() || undefined, connectionId: chosen ?? undefined, packageMode: "repository" });
+      const discovery = await live.scan({ repositoryUrl: repositoryUrl(url()), trackingRef: branch().trim() || undefined, connectionId: chosen ?? undefined });
       if (!discovery) return;
       setFound(discovery);
       setPicked(new Set(discovery.candidates.filter((candidate) => !candidate.error).map((candidate) => candidate.path)));
