@@ -194,14 +194,18 @@ function ChatThread(props: ChatViewProps) {
   // otherwise it follows what arrives only while you're at the foot, so reading further up survives
   // refetches. Growth is watched with a ResizeObserver, which also catches the live reply streaming
   // in and images loading. Paging back stops following until you scroll to the foot again.
+  // The thread scrolls in its own pane (`.ch-scroll`), under the agent's header and beside the
+  // Activity column (Chat.css), so all of this measures that pane, not the window.
   let following = true;
-  const metrics = () => ({ scrollY: window.scrollY, viewHeight: window.innerHeight, contentHeight: document.documentElement.scrollHeight });
+  let scroller: HTMLDivElement | undefined;
+  const metrics = () => ({ scrollY: scroller?.scrollTop ?? 0, viewHeight: scroller?.clientHeight ?? 0, contentHeight: scroller?.scrollHeight ?? 0 });
+  const scrollTo = (top: number) => scroller?.scrollTo({ top });
   const follow = (cause: FollowCause) => {
     if (!shouldFollow(cause, following)) return;
     following = true;
     // After layout; by then the reader may have scrolled away.
     requestAnimationFrame(() => {
-      if (following) window.scrollTo({ top: document.documentElement.scrollHeight });
+      if (following && scroller) scrollTo(scroller.scrollHeight);
       if (cause === "opened") armed = true;
     });
   };
@@ -216,19 +220,19 @@ function ChatThread(props: ChatViewProps) {
   const loadEarlier = () => {
     if (!state.comments.hasNextPage || state.comments.isFetchingNextPage) return;
     following = false;
-    fromFoot = document.documentElement.scrollHeight - window.scrollY;
+    fromFoot = scroller ? scroller.scrollHeight - scroller.scrollTop : null;
     void state.comments.fetchNextPage().then((result) => {
       // Nothing new drawn (a failure): drop the saved place, so a later refetch doesn't jump to it.
       if (result.isError) fromFoot = null;
     });
   };
-  const nearTop = () => !!more && more.getBoundingClientRect().bottom > -NEAR_TOP_PX;
+  const nearTop = () => !!more && !!scroller && more.getBoundingClientRect().bottom - scroller.getBoundingClientRect().top > -NEAR_TOP_PX;
   createEffect(
     on(
       () => state.comments.data?.pages.length,
       () => {
-        if (fromFoot === null) return;
-        window.scrollTo({ top: document.documentElement.scrollHeight - fromFoot });
+        if (fromFoot === null || !scroller) return;
+        scrollTo(scroller.scrollHeight - fromFoot);
         fromFoot = null;
       },
       { defer: true },
@@ -237,13 +241,17 @@ function ChatThread(props: ChatViewProps) {
   const onScroll = () => {
     following = atFoot(metrics());
     if (armed && !state.comments.isFetchNextPageError && nearTop()) loadEarlier();
+    // After `following` is updated, so the read marker sees where the reader is now.
+    void readMarker.check();
   };
-  window.addEventListener("scroll", onScroll, { passive: true });
-  onCleanup(() => window.removeEventListener("scroll", onScroll));
+  const watchScroll = (element: HTMLDivElement) => {
+    scroller = element;
+    element.addEventListener("scroll", onScroll, { passive: true });
+    onCleanup(() => element.removeEventListener("scroll", onScroll));
+  };
   const shown = createMemo(() => !state.loading() && !state.error());
   // Reading the chat marks it read up to the newest agent message you've seen (chat-read.tsx).
-  // Its scroll check is added after `onScroll`, so it sees where the reader is now.
-  useChatReadMarker({
+  const readMarker = useChatReadMarker({
     chatId: state.chatId,
     agentId: () => props.agent.id,
     unread: state.unread,
@@ -252,6 +260,7 @@ function ChatThread(props: ChatViewProps) {
     atFoot: () => following,
   });
   createEffect(on(shown, (open) => open && follow("opened")));
+  // The thread growing, and the pane shrinking (the composer growing, a strip or plan showing).
   const watchGrowth = (element: HTMLElement) => {
     const observer = new ResizeObserver(() => follow("grew"));
     observer.observe(element);
@@ -361,7 +370,7 @@ function ChatThread(props: ChatViewProps) {
       </Match>
       <Match when={true}>
         <div class="ch">
-          <div class="ch-main" ref={watchGrowth}>
+          <div class="ch-main">
             <Show when={props.controls.searching()}>
               <div class="ch-search">
                 <TextInput
@@ -379,54 +388,70 @@ function ChatThread(props: ChatViewProps) {
               </div>
             </Show>
 
-            <div class="ch-log" ref={catchDocumentLinks} role="log" aria-label={`Conversation with ${props.agent.name}`}>
-              <Show when={state.comments.hasNextPage}>
-                <button type="button" class="ch-more" ref={more} disabled={state.comments.isFetchingNextPage} onClick={loadEarlier}>
-                  {state.comments.isFetchingNextPage
-                    ? "Loading earlier messages…"
-                    : state.comments.isFetchNextPageError
-                      ? "Couldn't load earlier messages. Try again"
-                      : `Load earlier messages${oldestLoaded() ? ` · before ${shortDate(oldestLoaded()!)}` : ""}`}
-                </button>
-              </Show>
-              <Show when={state.entries().length === 0 && state.replies().length === 0}>
-                <Show
-                  when={state.search()}
-                  fallback={
-                    <div class="ch-empty">
-                      <AgentAvatar agent={props.agent} size={48} />
-                      <InfoHeading level={2} class="disp" info={`${props.agent.name} plans with you here and hands work off as tasks, which show up as cards and report back when they're done.`} infoLabel="About this conversation">
-                        Your conversation with {props.agent.name}
-                      </InfoHeading>
-                      <p class="ch-muted">Ask a question, think something through, or describe work.</p>
-                    </div>
-                  }
-                >
-                  <p class="ch-muted ch-center">No messages match “{state.search()}”.</p>
+            <div
+              class="ch-scroll"
+              ref={(element) => {
+                watchScroll(element);
+                watchGrowth(element);
+              }}
+            >
+              <div
+                class="ch-log"
+                ref={(element) => {
+                  catchDocumentLinks(element);
+                  watchGrowth(element);
+                }}
+                role="log"
+                aria-label={`Conversation with ${props.agent.name}`}
+              >
+                <Show when={state.comments.hasNextPage}>
+                  <button type="button" class="ch-more" ref={more} disabled={state.comments.isFetchingNextPage} onClick={loadEarlier}>
+                    {state.comments.isFetchingNextPage
+                      ? "Loading earlier messages…"
+                      : state.comments.isFetchNextPageError
+                        ? "Couldn't load earlier messages. Try again"
+                        : `Load earlier messages${oldestLoaded() ? ` · before ${shortDate(oldestLoaded()!)}` : ""}`}
+                  </button>
                 </Show>
-              </Show>
-              <For each={state.entries()}>
-                {(entry) => (
-                  <Entry
-                    entry={entry}
-                    agent={props.agent}
-                    chatId={state.chatId() ?? ""}
-                    youName={youName()}
-                    projectName={projectName}
-                    people={state.people}
-                    documentHref={documentHref}
-                    openDocument={openDocument}
-                  />
-                )}
-              </For>
-              <Show when={!state.search()}>
-                <For each={state.replies()}>
-                  {(turn) => <LiveReply turn={turn} agent={props.agent} censorUsername={general.data?.censorUsernameInLogs === true} onPlan={reportPlan} />}
+                <Show when={state.entries().length === 0 && state.replies().length === 0}>
+                  <Show
+                    when={state.search()}
+                    fallback={
+                      <div class="ch-empty">
+                        <AgentAvatar agent={props.agent} size={48} />
+                        <InfoHeading level={2} class="disp" info={`${props.agent.name} plans with you here and hands work off as tasks, which show up as cards and report back when they're done.`} infoLabel="About this conversation">
+                          Your conversation with {props.agent.name}
+                        </InfoHeading>
+                        <p class="ch-muted">Ask a question, think something through, or describe work.</p>
+                      </div>
+                    }
+                  >
+                    <p class="ch-muted ch-center">No messages match “{state.search()}”.</p>
+                  </Show>
+                </Show>
+                <For each={state.entries()}>
+                  {(entry) => (
+                    <Entry
+                      entry={entry}
+                      agent={props.agent}
+                      chatId={state.chatId() ?? ""}
+                      youName={youName()}
+                      projectName={projectName}
+                      people={state.people}
+                      documentHref={documentHref}
+                      openDocument={openDocument}
+                    />
+                  )}
                 </For>
-              </Show>
-              <Show when={state.queue.data && state.chatId()}>
-                <QueuedMessages taskId={state.chatId()!} queue={state.queue.data!} />
-              </Show>
+                <Show when={!state.search()}>
+                  <For each={state.replies()}>
+                    {(turn) => <LiveReply turn={turn} agent={props.agent} censorUsername={general.data?.censorUsernameInLogs === true} onPlan={reportPlan} />}
+                  </For>
+                </Show>
+                <Show when={state.queue.data && state.chatId()}>
+                  <QueuedMessages taskId={state.chatId()!} queue={state.queue.data!} />
+                </Show>
+              </div>
             </div>
 
             <div class="ch-foot">
