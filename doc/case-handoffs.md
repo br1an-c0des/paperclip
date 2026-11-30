@@ -30,8 +30,8 @@ Recommend both a Mermaid `stateDiagram-v2` map and prose defining each transitio
 trigger, evidence, next agent, human wait/resume behavior and correction/escalation
 limits. State IDs match phase names and prose defines named edge outcomes.
 This guidance adds no server-enforced transition semantics. There is
-no passive creation branch or `createOnly` REST extension. Historical
-generic REST upsert semantics remain compatible. `initialDocuments` is valid only for
+no passive creation branch or `createOnly` REST extension. Generic REST
+upsert on `(caseType, key)` stays; a keyless create always inserts. `initialDocuments` is valid only for
 new first-task kickoff; ordinary task documents and audit are committed before
 delivery. Case detail/context roll up authorized task document metadata through
 `case-task-documents.ts`; system keys and inaccessible task documents are

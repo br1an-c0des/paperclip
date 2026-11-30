@@ -314,25 +314,47 @@ describeEmbeddedPostgres("cases routes", () => {
     expect([{ channel: "stable" }, { channel: "canary" }]).toContainEqual(all[0]!.fields);
   });
 
-  it("upserts keyless cases by company and type", async () => {
+  it("creates a new case for every keyless create of a type", async () => {
     await enableCases();
     const company = await seedCompany("NUL");
     const http = request(app(boardActor));
 
     const first = await http
       .post(`/api/companies/${company.id}/cases`)
-      .send({ caseType: "release_note", title: "Draft release note" })
+      .send({ caseType: "release_note", title: "Draft release note", fields: { channel: "stable" } })
       .expect(201);
     const second = await http
       .post(`/api/companies/${company.id}/cases`)
-      .send({ caseType: "release_note", title: "Updated release note" })
-      .expect(200);
+      .send({ caseType: "release_note", key: null, title: "Another release note" })
+      .expect(201);
 
-    expect(second.body.id).toBe(first.body.id);
+    expect(second.body.id).not.toBe(first.body.id);
     expect(second.body.key).toBeNull();
-    expect(second.body.title).toBe("Updated release note");
-    const all = await db.select().from(cases);
-    expect(all).toHaveLength(1);
+    const all = await db.select().from(cases).where(eq(cases.companyId, company.id));
+    expect(all).toHaveLength(2);
+    expect(all.find((row) => row.id === first.body.id)).toMatchObject({
+      title: "Draft release note",
+      fields: { channel: "stable" },
+    });
+  });
+
+  it("refuses an upsert that would make a case its own parent", async () => {
+    await enableCases();
+    const company = await seedCompany("SLF");
+    const http = request(app(boardActor));
+
+    const original = await http
+      .post(`/api/companies/${company.id}/cases`)
+      .send({ caseType: "security", key: "CVE-2", title: "Investigate report" })
+      .expect(201);
+    const rejected = await http
+      .post(`/api/companies/${company.id}/cases`)
+      .send({ caseType: "security", key: "CVE-2", title: "Self parent", parentCaseId: original.body.id })
+      .expect(422);
+
+    expect(rejected.body.error).toBe("A case cannot be its own parent");
+    const [row] = await db.select().from(cases).where(eq(cases.id, original.body.id));
+    expect(row).toMatchObject({ title: "Investigate report", parentCaseId: null });
   });
 
   it("rejects the removed createOnly option without changing existing passive records", async () => {

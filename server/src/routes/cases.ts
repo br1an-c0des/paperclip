@@ -85,8 +85,8 @@ async function assertCasesEnabled(db: Db) {
   }
 }
 
-async function lockCaseUpsertKey(db: CaseRouteDb, input: { companyId: string; caseType: string; key: string | null | undefined }) {
-  const lockKey = `paperclip:case-upsert:${input.companyId}:${input.caseType}:${input.key ?? "<null>"}`;
+async function lockCaseUpsertKey(db: CaseRouteDb, input: { companyId: string; caseType: string; key: string }) {
+  const lockKey = `paperclip:case-upsert:${input.companyId}:${input.caseType}:${input.key}`;
   await db.execute(sql`select pg_advisory_xact_lock(hashtext(${lockKey}))`);
 }
 
@@ -683,21 +683,24 @@ export function caseRoutes(db: Db, storage: StorageService) {
         type: "project", companyId, projectId: body.projectId,
       } })).allowed) throw notFound("Project not found");
       if (body.parentCaseId) await assertActorCanReadCase(tx, req.actor, { id: body.parentCaseId, companyId });
-      await assertParentCaseBelongsToCompany(tx, { companyId, parentCaseId: body.parentCaseId ?? null });
-      await lockCaseUpsertKey(tx, { companyId, caseType: body.caseType, key: body.key });
-      const keyFilter = body.key ? eq(cases.key, body.key) : isNull(cases.key);
+      // Only a key makes a create an upsert: a keyless create always inserts a new case.
+      const key = body.key ?? null;
+      if (key) await lockCaseUpsertKey(tx, { companyId, caseType: body.caseType, key });
 
       const now = new Date();
-      const existing = await tx
-        .select()
-        .from(cases)
-        .where(and(eq(cases.companyId, companyId), eq(cases.caseType, body.caseType), keyFilter))
-        .limit(1)
-        .then((rows) => rows[0] ?? null);
+      const existing = key
+        ? await tx
+          .select()
+          .from(cases)
+          .where(and(eq(cases.companyId, companyId), eq(cases.caseType, body.caseType), eq(cases.key, key)))
+          .limit(1)
+          .then((rows) => rows[0] ?? null)
+        : null;
 
       if (existing) {
         const current = await authorizeCaseMutation(tx as unknown as Db, req.actor, existing.id, companyId);
         await assertCaseStatusWriteAuthority(tx as unknown as Db, req.actor, current, body.status);
+        await assertParentCaseBelongsToCompany(tx, { companyId, caseId: existing.id, parentCaseId: body.parentCaseId ?? null });
         if (body.projectId) await retainCaseAccessSource(tx, {
           companyId, caseId: existing.id, sourceKind: "project", sourceId: body.projectId,
         });
@@ -724,6 +727,7 @@ export function caseRoutes(db: Db, storage: StorageService) {
         return { created: false, row: updated! };
       }
 
+      await assertParentCaseBelongsToCompany(tx, { companyId, parentCaseId: body.parentCaseId ?? null });
       const identity = await nextCaseIdentity(tx, companyId);
       const status = body.status ?? "draft";
       const [created] = await tx.insert(cases).values({
