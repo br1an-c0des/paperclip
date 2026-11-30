@@ -158,6 +158,7 @@ Open bugs are also tasks in the paperclip fork project, labelled `bug`, each tit
 | 114 | [Core tests fail inside an agent run on server1](#114-core-tests-fail-inside-an-agent-run-on-server1) | candidate |  | | 2026-11-29 | | |
 | 115 | [Opening a task in ui-new doesn't mark it read](#115-opening-a-task-in-ui-new-doesnt-mark-it-read) | fixed (`e0cd29de5`) | `BRA-48-recent-tasks-the-read-dot-doesn-t-behave-as-expected` | | 2026-11-29 | | 2026-11-29 |
 | 116 | [A comment toast has no snippet in authenticated mode](#116-a-comment-toast-has-no-snippet-in-authenticated-mode) | candidate | | | 2026-11-29 | | |
+| 117 | [Adding a skill source copies the whole repository into every skill](#117-adding-a-skill-source-copies-the-whole-repository-into-every-skill) | fixed (`c6e3328e58`, not deployed) | `skills-scan-mode` | | 2026-11-29 | | 2026-11-29 |
 
 Entries 34–39 were the build plan's stage 2a list until Nov 16, 2026 (2a-1 to 2a-6). Its 2a-7, the
 plugin SDK link on Windows, is entry 4.
@@ -2087,3 +2088,25 @@ Found 2026-11-29 by Ken while fixing bug 104 ([BRA-49](/BRA/issues/BRA-49)).
 - **Likely fix:** have the socket add the snippet for `issue.comment_added`, the way it adds the
   toast identity (`activityToastIdentity`): the task read check already authorizes the viewer to
   see the task's comments. A test in `live-events-toast.test.ts`. Not started.
+
+### 117. Adding a skill source copies the whole repository into every skill
+
+Found 2026-11-29 on server1: each skill imported from `addyosmani/agent-skills` carried about 270
+extra files under `.paperclip-repository/` (evals, hooks, other tools' commands, docs).
+
+- **Problem:** ui-new's Add source dialog always scanned in repository mode
+  (`ui-new/src/skills/SkillSources.tsx`, `packageMode: "repository"`), a default carried over from
+  upstream's Sources page. In that mode every imported skill gets the whole pinned repository under
+  `.paperclip-repository/` and a generated `SKILL.md` pointing into it
+  (`repositorySkillProjection`, `server/src/services/skill-repository-package.ts`). A run then holds
+  one copy of the repository per such skill, and the agent needs an extra read to reach the real
+  instructions. Repository mode exists for skills that link outside their own folder; none of the
+  11 imported skills did.
+- **Fix:** the dialog no longer sets the mode. The streamed scan starts in skills mode and rescans
+  in repository mode only when a skill links outside its folder (`needsRepositoryMode`,
+  `ui-new/src/skills/SourceExtras.tsx`), a fallback that was there but never ran. Test in
+  `ui-new/src/skills/scan-package-mode.test.ts`.
+- **Existing sources:** the addyosmani source on server1 was switched to skills mode through the
+  API (`PATCH /companies/:id/skill-sources/:sourceId` with `packageMode: "skills"` and the same
+  selection), which wrote a new version of each skill without the repository. ui-new has no
+  control to change an existing source's mode.
