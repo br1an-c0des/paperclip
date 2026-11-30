@@ -57,7 +57,7 @@ Open bugs are also tasks in the paperclip fork project, labelled `bug`, each tit
 | 13 | [Include `executionBlocker` on compact issues](#13-include-executionblocker-on-compact-issues) | moved to [F12](../ui-new/docs/build-plan.md#317-smaller-feature-ideas) | | | 2026-10-28 | | |
 | 14 | [Let Keep take an item off the attention feed's aging shelf](#14-let-keep-take-an-item-off-the-attention-feeds-aging-shelf) | candidate | | | 2026-10-28 | | |
 | 15 | [Don't return agent credentials in plain text from the join request list](#15-dont-return-agent-credentials-in-plain-text-from-the-join-request-list) | candidate | | | 2026-10-28 | | |
-| 16 | [Don't merge keyless cases of the same type](#16-dont-merge-keyless-cases-of-the-same-type) | candidate | | | 2026-10-29 | | |
+| 16 | [Don't merge keyless cases of the same type](#16-dont-merge-keyless-cases-of-the-same-type) | fixed (`6acc4a999`) | `BRA-99-bug-16-a-second-keyless-case-of-a-type-overwrites-the-first` | | 2026-10-29 | | 2026-11-30 |
 | 17 | [Log activity when a case is created, edited or linked](#17-log-activity-when-a-case-is-created-edited-or-linked) | candidate | | | 2026-10-29 | | |
 | 18 | [Let a stalled status card setup be retried](#18-let-a-stalled-status-card-setup-be-retried) | candidate | | | 2026-10-29 | | |
 | 19 | [Return `lastExternalCommentAt` on chats as an ISO date](#19-return-lastexternalcommentat-on-chats-as-an-iso-date) | candidate | | | 2026-11-02 | | |
@@ -377,6 +377,9 @@ Found building cases into `ui-new`'s task views (M7, 2026-10-29).
   first whether a keyless case is meant to be a singleton per type (docs, `cases-schemas.ts`, tests).
 - **Fork workaround:** none; `ui-new` doesn't create cases directly (Start a case goes through the
   task description, decision F).
+- **Fixed** 2026-11-30 (`6acc4a999`, [BRA-99](/BRA/issues/BRA-99)), not yet deployed. Only a `key` makes a
+  create an upsert; a keyless create always inserts. Upstream's test asserting keyless upsert is
+  replaced. The upsert path checks `parentCaseId` against the existing case.
 
 ### 17. Log activity when a case is created, edited or linked
 
