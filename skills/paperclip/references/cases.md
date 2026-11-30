@@ -57,7 +57,8 @@ A case has:
 
 Use deterministic `caseType` + `key` when a skill may be retried. Repeating
 `POST /api/companies/:companyId/cases` with the same `caseType` and `key`
-upserts the same case instead of creating a duplicate.
+upserts the same case instead of creating a duplicate. Without a `key`, every
+create makes a new case.
 
 ## Upsert Semantics
 
