@@ -9,7 +9,7 @@ import { getExecutionBlocker } from "../services/execution-blocker.js";
 import { issueService } from "../services/issues.js";
 import { companySearchService } from "../services/company-search.js";
 import { statusCardService } from "../services/status-cards.js";
-import { issueRoutes } from "../routes/issues.js";
+import { __clearIssueListResponseCacheForTests, issueRoutes } from "../routes/issues.js";
 import {
   describeEmbeddedPostgres, routeApp,
   seedCompanyWithBoardAccess, useEmbeddedPostgres,
@@ -101,6 +101,19 @@ describeEmbeddedPostgres("Execution-backed task presentation", () => {
     expect((await displayStatus(f.issueId)).displayStatus).toBe("todo");
     await ctx.db.update(issues).set({ assigneeAgentId: null, assigneeUserId: f.actor.userId }).where(eq(issues.id, f.issueId));
     expect((await displayStatus(f.issueId)).displayStatus).toBe("in_progress");
+  });
+
+  it.each(["compact", "rows", "index"])("carries the display status on %s list rows", async (view) => {
+    const f = await fixture();
+    const app = routeApp(ctx.db, f.actor, issueRoutes);
+    const res = await request(app).get(`/api/companies/${f.companyId}/issues`).query({ view, limit: "20" }).expect(200);
+    expect(res.body).toEqual([expect.objectContaining({ id: f.issueId, status: "in_progress", displayStatus: "monitoring" })]);
+    // The ETag covers the display status, so a change in it revalidates the list.
+    await ctx.db.update(issues).set({ monitorNextCheckAt: null, executionPolicy: null }).where(eq(issues.id, f.issueId));
+    __clearIssueListResponseCacheForTests(); // API writes clear it; this direct write doesn't.
+    const after = await request(app).get(`/api/companies/${f.companyId}/issues`).query({ view, limit: "20" })
+      .set("If-None-Match", res.headers.etag).expect(200);
+    expect(after.body).toEqual([expect.objectContaining({ id: f.issueId, status: "in_progress", displayStatus: "todo" })]);
   });
 
   it("projects a scheduled wait consistently across detail, compact rows, summaries, search and counts", async () => {

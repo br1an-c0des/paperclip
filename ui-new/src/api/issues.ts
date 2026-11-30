@@ -10,7 +10,6 @@ import type {
   IssueContextUsage,
   IssueCostSummary,
   IssueDocument,
-  IssueDisplayStatus,
   IssueDocumentSummary,
   IssueAccessGrant,
   IssueAccessGrantSubjectType,
@@ -107,69 +106,22 @@ async function allPages(companyId: string, filters: Omit<IssueListFilters, "limi
   }
 }
 
-/**
- * The compact list leaves out `displayStatus` (the server's `toCompactIssue` doesn't copy it, though
- * `CompactIssue` has it), so what an in-progress task shows would never reach the task lists:
- * Monitoring, and since the 2026-11-07 sync (upstream #19453) Todo, Blocked or In review when no
- * run is going. Only in-progress tasks are projected (`shownStatus` reads it only for them), so a
- * list with any is checked against the same scope's in-progress tasks read in full
- * (`?status=in_progress`, without `view`), whose rows carry `displayStatus`, and marked. Lists with
- * no task in progress, or rows that carry the field, need no second request, and a list filtered to
- * one display status already knows it.
- */
-async function withMonitoring<T extends Pick<CompactIssue, "id" | "status">>(
-  companyId: string,
-  filters: IssueListFilters,
-  tasks: T[],
-  signal?: AbortSignal,
-): Promise<T[]> {
-  if (!tasks.some((task) => task.status === "in_progress") || tasks.some((task) => "displayStatus" in task)) return tasks;
-  const only = filters.displayStatus && !filters.displayStatus.includes(",") ? (filters.displayStatus as IssueDisplayStatus) : null;
-  const { limit: _limit, offset: _offset, displayStatus: _displayStatus, ...scope } = filters;
-  const shown = only ? null : await inProgressShown(companyId, scope, signal);
-  return tasks.map((task) => {
-    const displayStatus = task.status === "in_progress" ? (only ?? shown?.get(task.id)) : undefined;
-    return displayStatus && displayStatus !== "in_progress" ? { ...task, displayStatus } : task;
-  });
-}
-
-/** What each in-progress task of a scope shows, from its full rows. */
-async function inProgressShown(companyId: string, scope: IssueListFilters, signal?: AbortSignal) {
-  const shown = new Map<string, IssueDisplayStatus>();
-  for (let offset = 0; ; offset += ISSUE_LIST_PAGE_SIZE) {
-    const params = new URLSearchParams(listParams({ ...scope, limit: ISSUE_LIST_PAGE_SIZE, offset }));
-    params.delete("view");
-    params.set("status", "in_progress");
-    const page = await api.get<Pick<Issue, "id" | "displayStatus">[]>(`/companies/${companyId}/issues?${params}`, { signal });
-    for (const row of page) if (row.displayStatus) shown.set(row.id, row.displayStatus);
-    if (page.length < ISSUE_LIST_PAGE_SIZE) return shown;
-  }
-}
-
-/**
- * The same marking for compact rows read some other way, such as the inbox's `/inbox/mine`, which
- * compacts its rows the same way: checked against the company's in-progress tasks.
- */
-export function markMonitoring<T extends Pick<CompactIssue, "id" | "status">>(companyId: string, tasks: T[], signal?: AbortSignal) {
-  return withMonitoring(companyId, { includeRoutineExecutions: true }, tasks, signal);
-}
-
 /** `GET /issues/:id/runs?runIds=` takes at most this many ids. */
 export const RUN_IDS_PER_REQUEST = 100;
 
 export const issuesApi = {
-  list: async (companyId: string, filters: IssueListFilters, signal?: AbortSignal) =>
-    withMonitoring(companyId, filters, await listPage(companyId, filters, signal), signal),
+  list: (companyId: string, filters: IssueListFilters, signal?: AbortSignal) =>
+    listPage(companyId, filters, signal),
   /** Every page of a list, for views that group the whole set. */
-  listAll: async (companyId: string, filters: Omit<IssueListFilters, "limit" | "offset">, signal?: AbortSignal) =>
-    withMonitoring(companyId, filters, await allPages(companyId, filters, signal), signal),
+  listAll: (companyId: string, filters: Omit<IssueListFilters, "limit" | "offset">, signal?: AbortSignal) =>
+    allPages(companyId, filters, signal),
   /**
    * A page of a task's direct subtasks for the nav's recent tasks (U167), as the old UI's
    * RecentTaskGroup reads them since upstream #21649: the light `rows` projection in id order, the
    * next page after the last id (`afterId`), and your read state on each (`includeReadState`, board
    * only) without leaving out read ones.
    */
-  subtaskPage: async (companyId: string, parentId: string, input: { limit: number; afterId?: string }, signal?: AbortSignal) => {
+  subtaskPage: (companyId: string, parentId: string, input: { limit: number; afterId?: string }, signal?: AbortSignal) => {
     const params = new URLSearchParams({
       view: "rows",
       parentId,
@@ -180,8 +132,7 @@ export const issuesApi = {
       includeReadState: "true",
     });
     if (input.afterId) params.set("afterId", input.afterId);
-    const page = await api.get<CompactIssue[]>(`/companies/${companyId}/issues?${params}`, { signal });
-    return withMonitoring(companyId, { parentId, includeRoutineExecutions: true }, page, signal);
+    return api.get<CompactIssue[]>(`/companies/${companyId}/issues?${params}`, { signal });
   },
   /** One task by id or identifier (`TRA-41`), with its project, goal, relations and documents. */
   get: (ref: string, signal?: AbortSignal) => api.get<Issue>(`/issues/${encodeURIComponent(ref)}`, { signal }),
