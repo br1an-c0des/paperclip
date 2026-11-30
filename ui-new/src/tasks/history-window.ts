@@ -195,6 +195,43 @@ export function windowThread(input: Omit<Parameters<typeof buildThread>[0], "mor
   return items;
 }
 
+/**
+ * The thread with every item that hasn't changed kept as the object it was, and the previous list
+ * itself when nothing changed. `<For>` keeps an entry's DOM only while its item is the same object,
+ * and every refetch (the message queue polls every 2 s while the task has an agent) hands back new
+ * objects with the same data: without this the whole thread is redrawn each time, and a text
+ * selection in a comment is lost a second or two after it's made.
+ */
+export function stableThread(previous: readonly WindowItem[], next: WindowItem[]): WindowItem[] {
+  const byKey = new Map(previous.map((item) => [item.key, item]));
+  let changed = previous.length !== next.length;
+  const items = next.map((item, index) => {
+    const before = byKey.get(item.key);
+    const kept = before && sameData(before, item) ? before : item;
+    if (kept !== previous[index]) changed = true;
+    return kept;
+  });
+  return changed ? items : (previous as WindowItem[]);
+}
+
+/** Deep equality over plain data: objects, arrays, Dates and primitives; anything else by identity. */
+export function sameData(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (a instanceof Date || b instanceof Date) return a instanceof Date && b instanceof Date && a.getTime() === b.getTime();
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((value, index) => sameData(value, b[index]));
+  }
+  if (!plainObject(a) || !plainObject(b)) return false;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((key) => Object.hasOwn(b, key) && sameData(a[key], b[key]));
+}
+
+function plainObject(value: unknown): value is Record<string, unknown> {
+  if (!value || typeof value !== "object") return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
 /*
  * Tasks whose full history the reader has asked for, kept for the session as the old UI keeps it,
  * so leaving the Activity section and coming back doesn't fold the history again.

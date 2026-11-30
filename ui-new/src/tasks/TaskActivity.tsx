@@ -36,10 +36,12 @@ import {
   mergeActivity,
   mergeComments,
   mergeRuns,
+  stableThread,
   windowThread,
   type ActivityWindow,
   type CommentWindow,
   type RunWindow,
+  type WindowItem,
 } from "./history-window";
 import { MessageBody } from "./MessageBody";
 import { SourceTrustBadge } from "@/documents/SourceTrustBadge";
@@ -272,8 +274,9 @@ export function TaskActivity(props: {
       },
     );
   });
-  const thread = createMemo(() =>
-    windowThread({
+  // Unchanged items stay the same objects, so a refetch doesn't redraw the thread (stableThread).
+  const thread = createMemo<WindowItem[]>((previous) =>
+    stableThread(previous, windowThread({
       comments: shownComments(),
       events: shownEvents(),
       runs: shownRuns(),
@@ -287,7 +290,8 @@ export function TaskActivity(props: {
       from: from(),
       filter: filter(),
       search: search(),
-    }),
+    })),
+    [],
   );
   // First paint waits for the windows only; the full history fills in behind them.
   const loading = () =>

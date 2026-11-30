@@ -11,6 +11,8 @@ import {
   mergeComments,
   mergeRuns,
   RECENT_ACTIVITY_LIMIT,
+  sameData,
+  stableThread,
   windowThread,
   type CommentWindow,
 } from "./history-window";
@@ -232,5 +234,38 @@ describe("commentInputs", () => {
       c1: { interruptedRunId: "r1", reopened: true },
       c2: { steeredRunId: "r2" },
     });
+  });
+});
+
+describe("stableThread", () => {
+  const build = (comments: IssueComment[]) =>
+    windowThread({ comments, events: [event("e1", 2)], runs: [run("r1", "succeeded", 3)], names, from: null });
+
+  it("keeps the previous list when a refetch brings the same data as new objects", () => {
+    const first = stableThread([], build([comment("c1", 1), comment("c2", 4)]));
+    const again = stableThread(first, build([comment("c1", 1), comment("c2", 4)]));
+    expect(again).toBe(first);
+  });
+
+  it("keeps unchanged items and replaces the changed and the new", () => {
+    const first = stableThread([], build([comment("c1", 1), comment("c2", 4)]));
+    const edited = { ...comment("c2", 4), body: "edited" } as IssueComment;
+    const next = stableThread(first, build([comment("c1", 1), edited, comment("c3", 5)]));
+    expect(next).not.toBe(first);
+    const byKey = (items: typeof first, key: string) => items.find((item) => item.key === key);
+    expect(byKey(next, "comment:c1")).toBe(byKey(first, "comment:c1"));
+    expect(byKey(next, "comment:c2")).not.toBe(byKey(first, "comment:c2"));
+    expect(byKey(next, "comment:c3")).toBeDefined();
+  });
+});
+
+describe("sameData", () => {
+  it("compares plain data deeply, Dates by time and anything else by identity", () => {
+    expect(sameData({ a: [1, { b: new Date(5) }] }, { a: [1, { b: new Date(5) }] })).toBe(true);
+    expect(sameData({ a: new Date(5) }, { a: new Date(6) })).toBe(false);
+    expect(sameData({ a: 1 }, { a: 1, b: undefined })).toBe(false);
+    expect(sameData([1, 2], [1, 2, 3])).toBe(false);
+    expect(sameData(() => 1, () => 1)).toBe(false);
+    expect(sameData(new Set([1]), new Set([1]))).toBe(false);
   });
 });

@@ -87,3 +87,20 @@ test("deletes a task after asking", async ({ page, api }) => {
   await expect(page).toHaveURL(/\/MSE\/issues$/);
   await expect(page.getByRole("link", { name: "M7 test Plan the launch" })).toHaveCount(0);
 });
+
+test("a comment's text stays selected while the thread refreshes", async ({ page }) => {
+  await page.goto("/MSE/issues/MSE-1?section=activity");
+  const body = page.getByText("M7 test I started on the draft.");
+  await expect(body).toBeVisible();
+  await body.evaluate((element) => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    window.getSelection()!.removeAllRanges();
+    window.getSelection()!.addRange(range);
+  });
+  // The message queue polls every 2 s while the task has an agent; each poll used to redraw the
+  // thread and drop the selection.
+  for (let poll = 0; poll < 2; poll += 1) await page.waitForResponse((response) => response.url().includes("/queued-comments"));
+  await page.waitForTimeout(100);
+  expect(await page.evaluate(() => window.getSelection()!.toString())).toContain("M7 test I started on the draft.");
+});
