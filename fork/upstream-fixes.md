@@ -146,7 +146,7 @@ Open bugs are also tasks in the paperclip fork project, labelled `bug`, each tit
 | 102 | [An approved permission request that didn't run gives no sign of it](#102-an-approved-permission-request-that-didnt-run-gives-no-sign-of-it) | fixed (`fec22ee0f7`, deployed 2026-11-26) | `fix/task-delete-references` | | 2026-11-26 | | 2026-11-26 |
 | 103 | [`paperclip_create_task` refuses a parent given as an identifier, with a bare "Validation error"](#103-paperclip_create_task-refuses-a-parent-given-as-an-identifier-with-a-bare-validation-error) | fixed (`ed3072c87`) | `BRA-98-mcp-create-task-refuses-a-parent-given-as-bra-123-with-a-bare-validation-error` | | 2026-11-26 | | 2026-11-29 |
 | 104 | [A comment on a task toasts twice, and system changes toast](#104-a-comment-on-a-task-toasts-twice-and-system-changes-toast) | fixed (`f4835f852`) | `BRA-49-commenting-on-a-task-sends-two-notifications-system-changes-shouldn-t-notify` | | 2026-11-27 | | 2026-11-29 |
-| 105 | [Agent chat: the header scrolls away, and the thread and Activity column don't scroll on their own](#105-agent-chat-the-header-scrolls-away-and-the-thread-and-activity-column-dont-scroll-on-their-own) | fixed on `BRA-50-agent-chat-the-header-scrolls-away-and-the-chat-and-activity-sidebar-don-t-scroll-separately` | `BRA-50-agent-chat-the-header-scrolls-away-and-the-chat-and-activity-sidebar-don-t-scroll-separately` | | 2026-11-29 | | |
+| 105 | [Agent chat: the header scrolls away, and the thread and Activity column don't scroll on their own](#105-agent-chat-the-header-scrolls-away-and-the-thread-and-activity-column-dont-scroll-on-their-own) | fixed (`da7e0d6c1`) | `BRA-50-agent-chat-the-header-scrolls-away-and-the-chat-and-activity-sidebar-don-t-scroll-separately` | | 2026-11-29 | | 2026-11-30 |
 | 106 | [A failed run is read as "not logged in" when the agent's own output mentions authentication](#106-a-failed-run-is-read-as-not-logged-in-when-the-agents-own-output-mentions-authentication) | fixed (`feee453263`, deployed 2026-11-29) | `fix/auth-false-positive` | | 2026-11-29 | | 2026-11-29 |
 | 107 | [One auth failure blocks every agent on a shared connection, with no way back but a new sign-in](#107-one-auth-failure-blocks-every-agent-on-a-shared-connection-with-no-way-back-but-a-new-sign-in) | fixed (`feee453263`, deployed 2026-11-29) | `fix/auth-false-positive` | | 2026-11-29 | | 2026-11-29 |
 | 108 | [Signing in to Claude again never shows a link, and fails silently](#108-signing-in-to-claude-again-never-shows-a-link-and-fails-silently) | fixed (`feee453263`, deployed 2026-11-29) | `fix/setup-token-login` | | 2026-11-29 | | 2026-11-29 |
@@ -1913,7 +1913,7 @@ for a deferred comment wake, the ownership reconciler, recovery) raised "System 
 
 Found 2026-11-29 ([BRA-50](/BRA/issues/BRA-50)): on an agent's chat page the whole window
 scrolled, so the header with the agent's name went off the top as you read up the thread, and the
-Activity column didn't scroll on its own. Fixed on the task's branch.
+Activity column didn't scroll on its own.
 
 - **Problem:** the chat was built to scroll the window (`ui-new/src/chat/Chat.css`): the shell
   grows with its content (`grid-template-rows: minmax(100dvh, auto)` in `layout/Shell.css`), the
@@ -1935,6 +1935,7 @@ Activity column didn't scroll on its own. Fixed on the task's branch.
   on its own" (desktop and phone): with 40 messages the window doesn't scroll, the thread opens at
   its foot, and scrolling it to the top leaves the header and composer where they were; on desktop
   the Activity column runs to the page's foot.
+- **Fixed** 2026-11-30 (`da7e0d6c1`, [BRA-50](/BRA/issues/BRA-50)), not yet deployed.
 
 ### 106. A failed run is read as "not logged in" when the agent's own output mentions authentication
 
