@@ -65,7 +65,7 @@ Open bugs are also tasks in the paperclip fork project, labelled `bug`, each tit
 | 21 | [Let a Paperclip Runner run finish after it writes a status card](#21-let-a-paperclip-runner-run-finish-after-it-writes-a-status-card) | candidate | | | 2026-11-02 | | |
 | 22 | [Record a run's usage in the status card ledger](#22-record-a-runs-usage-in-the-status-card-ledger) | candidate | | | 2026-11-02 | | |
 | 23 | [Close a status card's setup task when a legacy run finishes the card](#23-close-a-status-cards-setup-task-when-a-legacy-run-finishes-the-card) | candidate | | | 2026-11-02 | | |
-| 24 | [Keep `displayStatus` in compact issue lists](#24-keep-displaystatus-in-compact-issue-lists) | candidate | | | 2026-11-05 | | |
+| 24 | [Keep `displayStatus` in compact issue lists](#24-keep-displaystatus-in-compact-issue-lists) | fixed (`9073dba6e`) | `BRA-100-bug-24-compact-task-lists-show-a-monitored-task-as-in-progress` | | 2026-11-05 | | 2026-11-30 |
 | 25 | [Use one effort key for Grok on the Paperclip Runner](#25-use-one-effort-key-for-grok-on-the-paperclip-runner) | candidate | | | 2026-11-05 | | |
 | 26 | [Don't mark a blocker `attention_required` with nothing to attend to](#26-dont-mark-a-blocker-attention_required-with-nothing-to-attend-to) | candidate | | | 2026-11-05 | | |
 | 27 | [Kitchen Sink example: hide config-gated items until the config loads](#27-kitchen-sink-example-hide-config-gated-items-until-the-config-loads) | candidate | | | 2026-11-09 | | |
@@ -482,6 +482,10 @@ Found in the Nov 5 integration round (U1, Monitoring status).
   field, and stops once the server sends it. Since the Nov 7 sync (#19453) every in-progress task
   without a run projects to another status, so this extra read now carries more weight: it runs on
   every list refetch and returns full rows.
+- **Fixed** 2026-11-30 (`9073dba6e`, [BRA-100](/BRA/issues/BRA-100)), not yet deployed.
+  `toCompactIssue` copies `displayStatus`, so the `compact`, `rows` and `index` views and
+  `/inbox/mine` carry it. Route test in `server/src/__tests__/issue-display-status.test.ts`.
+  `withMonitoring` and `markMonitoring` are gone from ui-new, so a list is one read again.
 
 ### 25. Use one effort key for Grok on the Paperclip Runner
 
