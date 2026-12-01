@@ -173,6 +173,19 @@ export type ClaudeRunPreviewUnsupportedReason =
   /** Runs on another remote execution target (SSH, sandbox, cloud), which isn't sealed. */
   | "remote_target";
 
+/**
+ * Why no run would start on the task a preview was asked about (`issueId`): the task is finished
+ * or isn't the agent's, so the heartbeat would stop the run before it began
+ * (`StaleExecutionContinuationError`, `continuation_task_ownership_changed`).
+ */
+export type ClaudeRunPreviewNoRunReason =
+  /** The task is done. */
+  | "task_done"
+  /** The task is cancelled. */
+  | "task_cancelled"
+  /** The task is assigned to someone else, or to no one. */
+  | "task_reassigned";
+
 export interface ClaudeRunPreviewProject {
   id: string;
   name: string;
@@ -195,4 +208,6 @@ export type ClaudeRunPreview =
       /** A draft of the next run's prompt, or null when none could be drafted. */
       prompt: RunPromptPreview | null;
     }
-  | { supported: false; reason: ClaudeRunPreviewUnsupportedReason };
+  | { supported: false; reason: ClaudeRunPreviewUnsupportedReason }
+  /** The agent's runs are sealed, but none would start on the asked-about task. No manifest. */
+  | { supported: false; noRun: true; reason: ClaudeRunPreviewNoRunReason };

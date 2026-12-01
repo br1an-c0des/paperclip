@@ -3,6 +3,7 @@ import type {
   ClaudeRunPreviewBlocker,
   ClaudeRunPreviewCheckout,
   ClaudeRunPreviewManifest,
+  ClaudeRunPreviewNoRunReason,
   ClaudeRunPreviewProject,
   ClaudeRunPreviewUnsupportedReason,
   RunPromptPreview,
@@ -37,6 +38,24 @@ const UNSUPPORTED: Record<ClaudeRunPreviewUnsupportedReason, string> = {
 /** The one line a `supported: false` preview shows instead of the rows. */
 export function unsupportedText(reason: unknown): string {
   return typeof reason === "string" && reason in UNSUPPORTED ? UNSUPPORTED[reason as ClaudeRunPreviewUnsupportedReason] : "Not available for this agent.";
+}
+
+const NO_RUN: Record<ClaudeRunPreviewNoRunReason, string> = {
+  task_done: "No run would start: this task is done.",
+  task_cancelled: "No run would start: this task is cancelled.",
+  task_reassigned: "No run would start: this task isn't assigned to this agent.",
+};
+
+/**
+ * The line a preview shows for a task no run would start on (`supported: false, noRun: true`):
+ * why, in place of the prompt. Null for any other preview.
+ */
+export function noRunText(preview: ClaudeRunPreview | undefined): string | null {
+  if (!preview || preview.supported || !("noRun" in preview) || preview.noRun !== true) return null;
+  const reason: unknown = preview.reason;
+  return typeof reason === "string" && reason in NO_RUN
+    ? NO_RUN[reason as ClaudeRunPreviewNoRunReason]
+    : "No run would start on this task.";
 }
 
 /** The blocker lines, each the server's message (its code when there's none). */

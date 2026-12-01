@@ -26,6 +26,7 @@ import {
   projectChoices,
   PROMPT_KIND_LABEL,
   promptKinds,
+  noRunText,
   promptNote,
   promptPreviewView,
   promptTaskGroups,
@@ -242,6 +243,8 @@ function PromptPart(props: { agent: AgentDetail; noTaskPrompt: RunPromptPreview 
     return current ? promptPreviewView(current) : null;
   });
   const note = () => (task() && draft.isError ? promptNote(draft.error, task()) : null);
+  // A finished or reassigned task: the reason, in place of the prompt.
+  const noRun = () => (task() && !draft.isError ? noRunText(draft.data) : null);
   const kindId = createUniqueId();
   const titleId = createUniqueId();
 
@@ -289,6 +292,13 @@ function PromptPart(props: { agent: AgentDetail; noTaskPrompt: RunPromptPreview 
         <p class="ps-list-note" role="alert">
           Couldn't draft the prompt. {failure(draft.error, "")}
         </p>
+      </Show>
+      <Show when={noRun()}>
+        {(text) => (
+          <p class="ps-list-note" role="status">
+            {text()}
+          </p>
+        )}
       </Show>
       <Show when={task() && draft.isPending && !draft.data}>
         <p class="ps-list-note" role="status">

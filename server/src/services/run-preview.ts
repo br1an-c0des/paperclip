@@ -15,6 +15,7 @@ import {
   type ClaudeRunPreviewBlocker,
   type ClaudeRunPreviewCheckout,
   type ClaudeRunPreviewManifest,
+  type ClaudeRunPreviewNoRunReason,
   type RunPromptDraft,
   type RunPromptPreviewKind,
 } from "@paperclipai/shared";
@@ -29,6 +30,8 @@ import { resolveClaudeExecutionEngine } from "@paperclipai/adapter-claude-local/
 import { findActiveServerAdapter } from "../adapters/index.js";
 import { localAgentJwtAvailable } from "../agent-auth-jwt.js";
 import { notFound } from "../errors.js";
+import { isConversation } from "./agent-conversations.js";
+import { StaleExecutionContinuationError } from "./execution-continuation.js";
 import { resolveDefaultAgentWorkspaceDir } from "../home-paths.js";
 import { agentInstructionsBundleMode } from "./agent-instructions.js";
 import { assertManagedAiProjectAuth, describeManagedAiRuntime, stripAiAuthBindings } from "./ai-connection-runtime.js";
@@ -149,6 +152,23 @@ function asRunWouldMount(entries: PaperclipSkillEntry[]): PaperclipSkillEntry[] 
     entry.sourceStatus === "missing" && entry.missingDetail === RUNTIME_SKILL_PENDING_MATERIALIZATION_DETAIL
       ? { ...entry, sourceStatus: "available", missingDetail: null }
       : entry);
+}
+
+/**
+ * Why no run would start on the task, or null. A run on a task the agent doesn't hold is stopped
+ * before it starts: `buildExecutionContinuation` throws `StaleExecutionContinuationError` for a
+ * done or cancelled task and for one assigned to someone else. The prompt build below throws it
+ * for the first two; a task assigned elsewhere skips the continuation, so it's found here.
+ * Chats aren't held by an assignee, and a draft (the New task dialog) isn't saved yet.
+ */
+function noRunReason(
+  agentId: string,
+  issue: { status?: string; assigneeAgentId?: string | null; conversationAgentId?: string | null; conversationUserId?: string | null },
+): ClaudeRunPreviewNoRunReason | null {
+  if (isConversation(issue)) return null;
+  if (issue.assigneeAgentId !== agentId) return "task_reassigned";
+  if (issue.status === "cancelled") return "task_cancelled";
+  return null;
 }
 
 export function runPreviewService(db: Db) {
@@ -297,6 +317,10 @@ export function runPreviewService(db: Db) {
     const promptTarget = input.draft
       ? await resolveDraftPromptTarget(db, agent, input.draft, { userId: responsibleUserId })
       : await resolvePreviewPromptTarget(db, agent, { issueId: input.issueId ?? null, kind: input.kind ?? null });
+    if (promptTarget.issue && !promptTarget.draft) {
+      const reason = noRunReason(agent.id, promptTarget.issue);
+      if (reason) return { supported: false, noRun: true, reason };
+    }
     const projectId = promptTarget.issue ? promptTarget.issue.projectId : input.projectId;
 
     // The project, and where a run on its task would read the repo from.
@@ -475,18 +499,27 @@ export function runPreviewService(db: Db) {
     });
     if (!preview.supported) return preview;
 
-    const prompt = await buildRunPreviewPrompt(db, {
-      agent: { id: agent.id, companyId: agent.companyId, name: agent.name, title: agent.title, adapterType: agent.adapterType, adapterConfig: agent.adapterConfig },
-      target: promptTarget,
-      config: runtimeConfig,
-      context,
-      systemPrompt: preview.systemPrompt,
-      runTokenAvailable,
-      trustPreset,
-      plannedBranchName: taskWorktree?.branchName ?? null,
-      instructionsWorkingCopy: Boolean(preview.instructionsPathDirective) && agentInstructionsBundleMode(agent) === "managed",
-      hasConnections: skillConfig.hasConnectors || servers.some((server) => server.name === ASSIGNED_MCP_SERVER_NAME),
-    });
+    let prompt: Awaited<ReturnType<typeof buildRunPreviewPrompt>>;
+    try {
+      prompt = await buildRunPreviewPrompt(db, {
+        agent: { id: agent.id, companyId: agent.companyId, name: agent.name, title: agent.title, adapterType: agent.adapterType, adapterConfig: agent.adapterConfig },
+        target: promptTarget,
+        config: runtimeConfig,
+        context,
+        systemPrompt: preview.systemPrompt,
+        runTokenAvailable,
+        trustPreset,
+        plannedBranchName: taskWorktree?.branchName ?? null,
+        instructionsWorkingCopy: Boolean(preview.instructionsPathDirective) && agentInstructionsBundleMode(agent) === "managed",
+        hasConnections: skillConfig.hasConnectors || servers.some((server) => server.name === ASSIGNED_MCP_SERVER_NAME),
+      });
+    } catch (error) {
+      // A finished task: the heartbeat stops a run on it with this error, so say why instead.
+      if (error instanceof StaleExecutionContinuationError && promptTarget.issue) {
+        return { supported: false, noRun: true, reason: promptTarget.issue.status === "cancelled" ? "task_cancelled" : "task_done" };
+      }
+      throw error;
+    }
 
     // A repo that isn't cloned yet, or a worktree base that isn't fetched yet: the run gets it
     // first and reads the repo then; the preview doesn't, so it says so (a switch that's off
