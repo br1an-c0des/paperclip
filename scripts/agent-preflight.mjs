@@ -28,7 +28,10 @@
 // traceability and similar). They depend only on the same inputs, and CI runs
 // them; run `pnpm --filter @paperclipai/paperclip-runner build` for them locally.
 //
-// Usage: node scripts/agent-preflight.mjs [--no-cache] [--force-install] [--skip-rust-debug] [--explain]
+// Usage: node scripts/agent-preflight.mjs [--no-cache] [--force-install] [--skip-rust-debug] [--install-only] [--explain]
+//
+// --install-only stops after the install and the plugin SDK build, the two steps the server and
+// ui-new need; scripts/provision-agent-worktree.sh uses it before each agent turn.
 
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -302,11 +305,12 @@ function debugBinsStep(root, cache, toolchain, bins) {
 // --- main ------------------------------------------------------------------
 
 export function parseArguments(argv) {
-  const options = { cache: true, forceInstall: false, rustDebug: true, explain: false };
+  const options = { cache: true, forceInstall: false, rustDebug: true, installOnly: false, explain: false };
   for (const argument of argv) {
     if (argument === "--no-cache") options.cache = false;
     else if (argument === "--force-install") options.forceInstall = true;
     else if (argument === "--skip-rust-debug") options.rustDebug = false;
+    else if (argument === "--install-only") options.installOnly = true;
     else if (argument === "--explain") options.explain = true;
     else throw new Error(`unknown argument ${argument}`);
   }
@@ -325,13 +329,19 @@ export function preflight({ root, options, env = process.env }) {
   };
   // A custom target directory breaks the per-worktree layout the seed and
   // binary steps assume; fall back to the plain build without the cache.
-  const cache = options.cache && !env.CARGO_TARGET_DIR && !env.CARGO_BUILD_TARGET_DIR ? cacheRoot(env) : null;
+  const cache = options.cache && !options.installOnly && !env.CARGO_TARGET_DIR && !env.CARGO_BUILD_TARGET_DIR
+    ? cacheRoot(env) : null;
   if (cache) mkdirSync(cache, { recursive: true });
   log(cache ? `shared cache ${cache}` : "shared cache disabled");
 
   const toolchain = toolchainIdentity(root, env);
   record(installStep(root, options, toolchain));
   record(pluginSdkBuildStep(root));
+  if (options.installOnly) {
+    const seconds = (Date.now() - started) / 1000;
+    log(`done in ${seconds.toFixed(1)}s (install only)`);
+    return { results, seconds };
+  }
   const bins = debugContract(root).bins;
   record(restoreSeed(root, cache, toolchain));
   record(runnerBuildStep(root, cache, toolchain));

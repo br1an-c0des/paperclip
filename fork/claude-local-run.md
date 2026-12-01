@@ -246,7 +246,11 @@ first match wins:
 (`server/src/services/workspace-runtime.ts:3455`) creates `<repoRoot>/.paperclip/worktrees/<branch>`
 (parent overridable with `worktreeParentDir`, branch template default
 `{{issue.identifier}}-{{slug}}`, :3528-3542) and binds the issue to an `execution_workspaces` row with
-`reuse_existing`, so later runs reuse it (`workspace-preparation.ts:1084-1125`).
+`reuse_existing`, so later runs reuse it (`workspace-preparation.ts:1084-1125`). Before every
+turn, created or reused, it runs the project's `provisionCommand` from the worktree
+(`provisionExecutionWorktree`, `workspace-runtime.ts:3364`); without one, nothing installs
+dependencies. For this repo the command is `scripts/provision-agent-worktree.sh`
+([doc/DEVELOPING.md](../doc/DEVELOPING.md#agent-worktree-preflight)).
 
 **Agent side:** `cwd = effectiveWorkspaceCwd || config.cwd || process.cwd()`, where an
 `agent_home` source yields to `config.cwd` (`execute.ts:212-215`, :463-465); the folder is created

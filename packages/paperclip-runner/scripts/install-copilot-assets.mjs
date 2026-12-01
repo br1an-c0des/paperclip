@@ -12,6 +12,13 @@ if (!["@paperclipai/paperclip-runner", "@paperclipai/server"].includes(owner.nam
 const vendored = owner.name === "@paperclipai/server";
 const runtimeRoot = vendored ? join(packageRoot, "dist/vendor/paperclip-runner") : join(packageRoot, "dist");
 
+export const COPILOT_OPT_IN_ENV = "PAPERCLIP_INSTALL_COPILOT_ASSETS";
+
+/** Whether this run should download Copilot's native package (off unless the env var is "1"). */
+export function copilotAssetsRequested(env = process.env) {
+  return env[COPILOT_OPT_IN_ENV] === "1";
+}
+
 /** Install only the native npm package for this platform; never execute it. */
 export async function installCopilotAssets() {
   const { platform, arch: architecture } = process;
@@ -89,6 +96,11 @@ export async function installCopilotAssets() {
 
 const invokedPath = process.argv[1] ? await realpath(resolve(process.argv[1])) : null;
 if (invokedPath && import.meta.url === pathToFileURL(invokedPath).href) {
-  const result = await installCopilotAssets();
+  // Copilot is a dormant Runner provider in this fork. Its ~330 MB native package used to land in
+  // every agent worktree that ran the workspace typecheck (build:typescript ends with this script),
+  // and in every image build, so the script installs it only when asked.
+  const result = copilotAssetsRequested()
+    ? await installCopilotAssets()
+    : { status: "skipped", target: `set ${COPILOT_OPT_IN_ENV}=1 to install` };
   process.stdout.write(`Copilot runtime assets: ${result.status} (${result.target})\n`);
 }

@@ -422,6 +422,26 @@ includes by absolute path, so units from another checkout cannot be trusted. Kee
 the cache on the worktrees' volume so clones stay cheap. `--explain` prints each
 step's decision; `--skip-rust-debug` skips the debug binaries.
 
+`--install-only` stops after the install and the plugin SDK build, which is all the
+server and ui-new need (the Runner is dormant in this fork, and its build needs
+`cargo`). Paperclip runs it before every agent turn in a task worktree through
+`scripts/provision-agent-worktree.sh`, set as the project's workspace
+`provisionCommand`:
+
+```sh
+test ! -f scripts/provision-agent-worktree.sh || bash scripts/provision-agent-worktree.sh
+```
+
+A new worktree's first run installs from the pnpm store (about 20 s); later runs
+skip both steps in about a second. The script never fails the turn: a failed
+install is logged in the workspace operation and the agent starts anyway.
+
+The Runner's Copilot assets (about 330 MB, downloaded by `build:typescript`, the
+`postinstall` hooks of `server` and `packages/paperclip-runner`, and the server
+build) are skipped unless `PAPERCLIP_INSTALL_COPILOT_ASSETS=1` is set. Copilot is a
+dormant provider here, and the download used to land in every worktree that ran
+the workspace typecheck.
+
 Do not share `CARGO_TARGET_DIR` between worktrees: cargo serializes builds on its
 lock, and the Runner crate's absolute-path dependency records would make one
 worktree's freshness check read another's files. The preflight disables the cache

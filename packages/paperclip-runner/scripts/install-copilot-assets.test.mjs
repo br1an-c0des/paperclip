@@ -16,9 +16,9 @@ const distribution = COPILOT_DISTRIBUTIONS[target];
 const require = createRequire(import.meta.url);
 const helpers = ["install-copilot-assets.mjs", "materialize-copilot-binary.mjs", "copilot-inner-distribution.mjs"];
 
-function invoke(script) {
+function invoke(script, extraEnv = { PAPERCLIP_INSTALL_COPILOT_ASSETS: "1" }) {
   return spawnSync(process.execPath, [script], {
-    env: { PATH: `${dirname(process.execPath)}:/usr/bin:/bin`, TMPDIR: tmpdir() },
+    env: { PATH: `${dirname(process.execPath)}:/usr/bin:/bin`, TMPDIR: tmpdir(), ...extraEnv },
     encoding: "utf8", timeout: 120_000, maxBuffer: 64 * 1024,
   });
 }
@@ -110,5 +110,23 @@ test("an unbuilt source workspace defers installation; a published package with 
     await writeFile(join(root, "pnpm-workspace.yaml"), "packages: [server]\n");
     succeeded(invoke(script), "source-workspace-pending-build");
     await assert.rejects(readFile(join(server, "provider-assets/copilot", target, "copilot")), { code: "ENOENT" });
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("without PAPERCLIP_INSTALL_COPILOT_ASSETS=1 both installers skip and write nothing", async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "copilot-install-skip-")));
+  try {
+    const runner = join(root, "runner");
+    const server = join(root, "server");
+    await mkdir(join(runner, "scripts"), { recursive: true });
+    await mkdir(join(server, "scripts"), { recursive: true });
+    await writeFile(join(runner, "package.json"), JSON.stringify({ name: "@paperclipai/paperclip-runner", type: "module" }));
+    for (const name of helpers) await cp(join(runnerRoot, "scripts", name), join(runner, "scripts", name));
+    await cp(join(serverRoot, "scripts/install-copilot-assets.mjs"), join(server, "scripts/install-copilot-assets.mjs"));
+    for (const [owner, script] of [[runner, join(runner, "scripts/install-copilot-assets.mjs")],
+      [server, join(server, "scripts/install-copilot-assets.mjs")]]) {
+      succeeded(invoke(script, {}), "skipped");
+      await assert.rejects(readFile(join(owner, "provider-assets/copilot", target, "copilot")), { code: "ENOENT" });
+    }
   } finally { await rm(root, { recursive: true, force: true }); }
 });

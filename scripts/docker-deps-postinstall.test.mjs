@@ -36,7 +36,7 @@ test("dependency-layer inputs can run both Copilot postinstall entrypoints befor
       const output = execFileSync(process.execPath, ["scripts/install-copilot-assets.mjs"], {
         cwd, encoding: "utf8", timeout: 10_000,
       });
-      assert.match(output, /Copilot runtime assets: (source-workspace-pending-build|unsupported-platform)/);
+      assert.match(output, /Copilot runtime assets: (skipped|source-workspace-pending-build|unsupported-platform)/);
       await assert.rejects(readFile(path.join(cwd, "provider-assets/copilot")), { code: "ENOENT" });
     }
   } finally {
