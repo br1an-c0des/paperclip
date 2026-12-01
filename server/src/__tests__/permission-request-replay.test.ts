@@ -247,15 +247,41 @@ describe.skipIf(!support.supported)("approving a permission request", () => {
     expect(comments[0]!.actor).toMatchObject({ type: "board", userId: "local-board" });
   });
 
-  it("reject records nothing beyond the normal rejection", async () => {
+  it("reject runs nothing and says so on the task as the decider", async () => {
     const id = await deleteRequest();
     expect((await request(app).post(`/api/approvals/${id}/reject`).send({})).status).toBe(200);
     const row = await approvalRow(id);
     expect(row.status).toBe("rejected");
     expect(readPermissionRequestPayload(row)!.result).toBeUndefined();
     expect(deleted).toEqual([]);
-    expect(comments).toEqual([]);
+    expect(comments).toEqual([
+      expect.objectContaining({ issueId: task.id, body: `Permission request denied: Delete task ${task.identifier}.` }),
+    ]);
+    expect(comments[0]!.actor).toMatchObject({ type: "board", userId: "local-board" });
     const links = await db.select().from(issueApprovals).where(and(eq(issueApprovals.approvalId, id), eq(issueApprovals.issueId, task.id)));
     expect(links).toHaveLength(1);
+    // Rejecting again changes nothing and posts nothing more.
+    expect((await request(app).post(`/api/approvals/${id}/reject`).send({})).status).toBe(200);
+    expect(comments).toHaveLength(1);
+  });
+
+  it("the denial comment carries the decision note", async () => {
+    const id = await deleteRequest();
+    await request(app).post(`/api/approvals/${id}/reject`).send({ decisionNote: "  Not this one; archive it instead.  " });
+    expect(comments.map(comment => comment.body)).toEqual([
+      `Permission request denied: Delete task ${task.identifier}. Note: Not this one; archive it instead.`,
+    ]);
+  });
+
+  it("rejecting another type of approval posts nothing on its task", async () => {
+    const [approval] = await db.insert(approvals).values({
+      companyId, type: "request_board_approval", requestedByAgentId: agentId, status: "pending",
+      payload: { title: "M7 test", taskId: task.id },
+    }).returning();
+    await db.insert(issueApprovals).values({ companyId, issueId: task.id, approvalId: approval!.id });
+    const response = await request(app).post(`/api/approvals/${approval!.id}/reject`).send({ decisionNote: "No." });
+    expect(response.status).toBe(200);
+    expect(response.body.status).toBe("rejected");
+    expect(comments).toEqual([]);
   });
 });

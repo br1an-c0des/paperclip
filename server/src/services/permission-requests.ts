@@ -325,3 +325,10 @@ export function permissionRequestOutcomeComment(payload: PermissionRequestPayloa
   const detail = outcome.detail.replace(/\s+/g, " ").trim();
   return outcome.status === "refused" ? `${what}, but Paperclip refused it: ${detail}` : `${what}, but it failed: ${detail}`;
 }
+
+/** The task comment that tells the caller its request was denied, with the decision note if there is one. */
+export function permissionRequestDeniedComment(payload: PermissionRequestPayload, decisionNote?: string | null): string {
+  const what = `Permission request denied: ${payload.summary}.`;
+  const note = decisionNote?.trim();
+  return note ? `${what} Note: ${note}` : what;
+}

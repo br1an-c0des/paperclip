@@ -30,7 +30,13 @@ import type { PluginWorkerManager } from "../services/plugin-worker-manager.js";
 import { issueService } from "../services/issues.js";
 import { approvalReadSqlCondition, canActorReadApproval } from "../services/authorization.js";
 import { REVIEW_PATH_RECOVERY_INSTRUCTION } from "../services/recovery/review-path-recovery.js";
-import { permissionRequestOutcomeComment, type PermissionRequestReplayer, type PermissionRequestResult } from "../services/permission-requests.js";
+import {
+  permissionRequestDeniedComment,
+  permissionRequestOutcomeComment,
+  readPermissionRequestPayload,
+  type PermissionRequestReplayer,
+  type PermissionRequestResult,
+} from "../services/permission-requests.js";
 import type { PermissionRequestPayload } from "@paperclipai/shared";
 
 type PermissionRequestOutcome = { payload: PermissionRequestPayload; result: PermissionRequestResult };
@@ -645,6 +651,19 @@ export function approvalRoutes(
         entityId: approval.id,
         details: { type: approval.type, ...attentionHandledDetails(handledFor, "rejected", { reason: req.body.decisionNote }) },
       });
+      // A denied permission request says so on its task, as approving does, which wakes the assignee.
+      const permissionRequest = approval.type === "permission_request" ? readPermissionRequestPayload(approval) : null;
+      if (permissionRequest?.taskId && options.permissionRequests) {
+        try {
+          await options.permissionRequests.report(
+            permissionRequest.taskId,
+            permissionRequestDeniedComment(permissionRequest, req.body.decisionNote),
+            req.actor,
+          );
+        } catch (err) {
+          logger.warn({ err, approvalId: approval.id }, "failed to report a permission request's denial on its task");
+        }
+      }
       await queueAdditionalApprovalReviewPathWakes({
         approvalId: approval.id,
         approvalStatus: approval.status,
