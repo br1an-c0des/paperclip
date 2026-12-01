@@ -36,11 +36,15 @@ and one GitHub workflow in place of upstream's 38.
 
 ### Default workers
 
-`min(8, cores ÷ 2, free memory ÷ 1.5 GB)`, at least 1, printed with the reason:
+`min(8, cores ÷ 2, (free memory − 3 GB) ÷ 1.5 GB)`, at least 1, printed with the reason:
 
 ```
-[test] workers: 8, min(cap 8, 16 cores / 2 = 8, 18.5 GB free / 1.5 GB per worker = 12); --workers overrides
+[test] workers: 8, min(cap 8, 16 cores / 2 = 8, (18.5 GB free - 3.0 GB reserve) / 1.5 GB per worker = 10); --workers overrides
 ```
+
+The 3 GB reserve (`reservedBytes`, added 2026-11-30): free memory is read once, at the start, and
+everything else on the machine keeps growing during a run. Without it server1, at ~11 GB free,
+got 7 workers (~10.5 GB at peak) and went into swap; with it, 5.
 
 Cores are `os.availableParallelism()`; free memory is `process.availableMemory()`, which is
 `MemAvailable` and respects a cgroup limit (`systemd-run -p MemoryMax=…`). `--workers N` overrides
@@ -68,11 +72,11 @@ then (run the sampler on `bench.sh` with F's config). Machine-wide used memory w
 | Machine | Cores | Free memory | Default |
 | --- | --- | --- | --- |
 | This desktop | 16 | ~17–18 GB | 8 (the cap) |
-| server1 | 20 | what the real instance leaves of 14 GB, say 6–8 GB | 4–5 (memory) |
+| server1 | 20 | what the real instance leaves of 14 GB, say 6–12 GB | 2–6 (memory) |
 | GitHub's standard runner | 4 | ~14–15 GB of 16 | 2 (cores) |
 
 On server1 a `systemd-run --user --scope -p MemoryMax=6G` around the run makes the memory term use
-the cap (6 GB ÷ 1.5 = 4). `CPUQuota=` isn't seen by `availableParallelism()`, so pass `--workers`
+the cap ((6 GB − 3 GB) ÷ 1.5 = 2). `CPUQuota=` isn't seen by `availableParallelism()`, so pass `--workers`
 with a CPU quota.
 
 ### `--fsModuleCache`

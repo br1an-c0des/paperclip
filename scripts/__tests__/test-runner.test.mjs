@@ -115,16 +115,21 @@ test("every phase passes --fsModuleCache, which package configs don't inherit fr
 
 const GB = 1024 ** 3;
 
-test("defaultWorkerCount: the smallest of the cap, half the cores and free memory per worker", () => {
+test("defaultWorkerCount: the smallest of the cap, half the cores and free memory less the reserve per worker", () => {
   const perWorkerBytes = 1.5 * GB;
   // This desktop: 16 cores, ~17 GB free: the cap.
   const desktop = defaultWorkerCount({ cores: 16, availableBytes: 17 * GB, perWorkerBytes });
   assert.equal(desktop.workers, 8);
   assert.equal(desktop.limitedBy, "cap");
-  // server1: 20 cores, memory shared with the real instance: memory.
-  const server1 = defaultWorkerCount({ cores: 20, availableBytes: 6.5 * GB, perWorkerBytes });
-  assert.equal(server1.workers, 4);
+  // server1: 20 cores, 14 GB shared with the real instance: memory, after the 3 GB reserve.
+  const server1 = defaultWorkerCount({ cores: 20, availableBytes: 11 * GB, perWorkerBytes });
+  assert.equal(server1.workers, 5);
   assert.equal(server1.limitedBy, "memory");
+  assert.equal(defaultWorkerCount({ cores: 20, availableBytes: 6.5 * GB, perWorkerBytes }).workers, 2);
+  // Less free memory than the reserve: still one.
+  assert.equal(defaultWorkerCount({ cores: 20, availableBytes: 2 * GB, perWorkerBytes }).workers, 1);
+  // The reserve can be set.
+  assert.equal(defaultWorkerCount({ cores: 20, availableBytes: 11 * GB, perWorkerBytes, reserveBytes: 0 }).workers, 7);
   // GitHub's standard runner: 4 cores, 16 GB: cores.
   const github = defaultWorkerCount({ cores: 4, availableBytes: 14.5 * GB, perWorkerBytes });
   assert.equal(github.workers, 2);
@@ -133,7 +138,7 @@ test("defaultWorkerCount: the smallest of the cap, half the cores and free memor
   assert.equal(defaultWorkerCount({ cores: 1, availableBytes: 0.2 * GB, perWorkerBytes }).workers, 1);
   // The reason names every term.
   assert.match(server1.reason, /20 cores/);
-  assert.match(server1.reason, /6\.5 GB free/);
+  assert.match(server1.reason, /11\.0 GB free - 3\.0 GB reserve/);
   assert.match(server1.reason, /1\.5 GB per worker/);
 });
 

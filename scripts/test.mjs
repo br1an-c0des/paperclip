@@ -15,7 +15,7 @@
 // - quick: core restricted to the tests a change touches (see selectChangedTests).
 // - --shard i/n: only the i-th of n slices of the tier (CI runs one shard per job). Each phase's
 //   files are split by expected time (assignShards), the same way on every machine.
-// - --workers: by default, from the machine's cores and free memory (defaultWorkerCount).
+// - --workers: by default, from the machine's cores and free memory less a reserve (defaultWorkerCount).
 // - --report-dir: copy each phase's Vitest JSON report there (CI uploads them).
 //
 // Tiers live in scripts/test-tiers.json. Every phase runs even when an earlier one fails, and the
@@ -43,10 +43,14 @@ export const serverProjectFilter = "@paperclipai/server*";
 const serverProjectPattern = /^@paperclipai\/server/;
 // The default worker count is the smallest of this cap (the fastest of 2, 4, 6 and 8 workers on the
 // 60-file benchmark set, with no file failing only in parallel: results-runner.md), half the
-// cores, and the free memory divided by what one worker takes: at most 1.46 GB (PSS of the whole
-// process tree, Postgres included, at 4 isolated workers; fork/test-suite-audit/results-ci.md).
+// cores, and the free memory, less a reserve, divided by what one worker takes: at most 1.46 GB
+// (PSS of the whole process tree, Postgres included, at 4 isolated workers;
+// fork/test-suite-audit/results-ci.md). Free memory is read once, at the start, and other processes
+// keep growing during a run (on server1 the real instance, an editor, a typecheck at 6.5 GB), so the
+// reserve keeps a run from taking all of it: without it server1 (14 GB) got 7 workers and swapped.
 export const maxDefaultWorkers = 8;
 export const bytesPerWorker = 1.5 * 1024 ** 3;
+export const reservedBytes = 3 * 1024 ** 3;
 // Expected seconds per test file, for balancing shards, from the first of these that has the file:
 // test-weights.json (this workflow's own CI timings, written by scripts/refresh-shard-weights.mjs),
 // then classification.csv's local_s (the desktop's profile), then its ci_s (upstream's recorded
@@ -355,16 +359,19 @@ function parseCsv(text) {
 
 /**
  * The default worker count: the smallest of maxDefaultWorkers, half the cores and the free memory
- * divided by `perWorkerBytes`, and at least one. `limitedBy` names the term that set it.
+ * less `reserveBytes`, divided by `perWorkerBytes`, and at least one. `limitedBy` names the term
+ * that set it.
  */
-export function defaultWorkerCount({ cores, availableBytes, perWorkerBytes = bytesPerWorker, cap = maxDefaultWorkers }) {
+export function defaultWorkerCount({
+  cores, availableBytes, perWorkerBytes = bytesPerWorker, reserveBytes = reservedBytes, cap = maxDefaultWorkers,
+}) {
   const byCores = Math.floor(cores / 2);
-  const byMemory = Math.floor(availableBytes / perWorkerBytes);
+  const byMemory = Math.floor(Math.max(0, availableBytes - reserveBytes) / perWorkerBytes);
   const terms = [["cap", cap], ["cores", byCores], ["memory", byMemory]];
   const [limitedBy, smallest] = terms.reduce((best, term) => term[1] < best[1] ? term : best);
   const workers = Math.max(1, smallest);
   const gb = (bytes) => `${(bytes / 1024 ** 3).toFixed(1)} GB`;
-  const reason = `min(cap ${cap}, ${cores} cores / 2 = ${byCores}, ${gb(availableBytes)} free / ${gb(perWorkerBytes)} per worker = ${byMemory})`
+  const reason = `min(cap ${cap}, ${cores} cores / 2 = ${byCores}, (${gb(availableBytes)} free - ${gb(reserveBytes)} reserve) / ${gb(perWorkerBytes)} per worker = ${byMemory})`
     + (smallest < 1 ? ", at least 1" : "");
   return { workers, limitedBy, reason };
 }
