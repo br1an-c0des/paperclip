@@ -1,44 +1,42 @@
 # Bugs
 
-The fork's bug list: things the code or docs get wrong, found while building and using Paperclip.
-Since the hard fork (2026-11-17) they're fixed in our own tree, on a branch merged into `main`. The
-file kept its old name, `upstream-fixes.md`, so links still work. Until then it listed fixes to send
-to `paperclipai/paperclip`; entries from that time keep their history (branches, pull requests).
+> **Frozen on 2026-12-01 ([BRA-153](/BRA/issues/BRA-153)).** New bugs, features, ideas and chores
+> are tasks in the **paperclip fork** project on server1's Paperclip, labelled `bug` (and the
+> other labels in [CLAUDE.md](../CLAUDE.md#tracking-work)). Don't add entries here, and don't keep
+> statuses here in step: each open entry links to its task, and the task is where its status lives.
+> This file stays as the history of bugs 1–121 and the long-form write-ups the tasks link to.
 
-**Not test-only problems in the extended or opt-in tiers** (since 2026-11-23): a file there that
-fails for test reasons moves to opt-in with a one-line reason in `scripts/test-tiers.json`, or is
-deleted ([CLAUDE.md](../CLAUDE.md#tests)). A product bug a test finds still goes here.
+The fork's bug list from 2026-10-24 to 2026-12-01: things the code or docs got wrong, found while
+building and using Paperclip. Since the hard fork (2026-11-17) they're fixed in our own tree, on a
+branch merged into `main`. The file kept its old name, `upstream-fixes.md`, so links still work.
+Before the hard fork it listed fixes to send to `paperclipai/paperclip`; entries from that time keep
+their history (branches, pull requests).
 
-**Only bugs belong here:** something that's wrong. New behaviour, new API fields or filters and
-other additions are feature ideas in the build plan
-([3.17](../ui-new/docs/build-plan.md#317-smaller-feature-ideas) and the other stage 3 entries).
-Entries 8 and 10–13 were moved there on 2026-11-16; their numbers are kept.
+Entries 8 and 10–13 were features, moved to the build plan's feature ideas
+([3.17](../ui-new/docs/build-plan.md#317-smaller-feature-ideas)) on 2026-11-16; their numbers are
+kept, and each links its task too.
 
-## How to use this list
+## How this list was used
 
-- **Add one when you find it:** the next number, a one-line title, status `candidate`, and a section
-  below saying what's wrong, where, the likely fix, and anything in `ui-new` that works around it.
-- **Statuses:**
+- **Statuses** (as of 2026-12-01; the linked task has the current one):
 
   | Status | Meaning |
   | --- | --- |
   | `candidate` | Found and described; not fixed yet |
-  | `fixed` | Fixed in `main`; say the commit, and remove any workaround it names |
-  | `submitted` | From the soft fork: a pull request still open upstream. Its change comes into `main` in hard-fork step 2. |
-  | `closed` | Dropped, or closed without merging; say why |
+  | `fixed` | Fixed in `main`, with the commit |
+  | `submitted` | From the soft fork: a pull request still open upstream |
+  | `closed` | Dropped, or closed without merging, with the reason |
   | `moved` | A feature, not a bug: moved to the build plan's feature ideas |
 
-- **Fix one only once the user has signed off on it.** Many are in code this setup doesn't use (the
-  Paperclip Runner, other adapters, Windows): those stay `candidate` unless they get in the way
-  ([hard-fork plan step 3](hard-fork-plan.md#3-leave-unused-code-until-it-gets-in-the-way)).
-- **A server fix reaches server1** only once the deployment builds from source (hard-fork step 2).
-- **An upstream fix for one of these** may turn up in the upstream watch; take it by cherry-pick
-  and mark the entry `fixed`.
+- **Bugs in code this setup doesn't use** (the Paperclip Runner, other adapters, plugins, Windows)
+  stay parked unless they get in the way
+  ([hard-fork plan step 3](hard-fork-plan.md#3-leave-unused-code-until-it-gets-in-the-way)). Their
+  tasks carry the `dormant` label.
+- **Fix one only once the user has signed off on it.** That still holds, through the task.
 
 ## The list
 
-Open bugs are also tasks in the paperclip fork project, labelled `bug`, each titled with its number
-(added 2026-11-26). Bugs in code this setup doesn't use (15, 20, 21, 25, 27, 33, 38, 54) aren't.
+Every open entry (and each moved one) links to its task in the paperclip fork project.
 
 | # | Bug | Status | Branch | Pull request | Found | Submitted | Merged |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -49,43 +47,43 @@ Open bugs are also tasks in the paperclip fork project, labelled `bug`, each tit
 | 5 | [Start `pnpm dev` on Windows when the native runner is enabled](#5-start-pnpm-dev-on-windows-when-the-native-runner-is-enabled) | closed | | | 2026-10-26 | | |
 | 6 | [Detect glibc reliably at server startup so Paperclip Runner is offered on Linux](#6-detect-glibc-reliably-at-server-startup-so-paperclip-runner-is-offered-on-linux) | fixed | `fix/runner-libc-probe-startup` | [#17905](https://github.com/paperclipai/paperclip/pull/17905) | 2026-10-26 | 2026-10-27 | in `main` before the freeze |
 | 7 | [Accept `env: null` when updating a project](#7-accept-env-null-when-updating-a-project) | fixed | | [#9883](https://github.com/paperclipai/paperclip/pull/9883) (upstream's) | 2026-10-27 | | `ecce070df` (2026-11-17) |
-| 8 | [Let company search take several assignees, projects or labels](#8-let-company-search-take-several-assignees-projects-or-labels) | moved to [F8](../ui-new/docs/build-plan.md#317-smaller-feature-ideas) | | | 2026-10-28 | | |
-| 9 | [Mark agent chats in company search results](#9-mark-agent-chats-in-company-search-results) | candidate | | | 2026-10-28 | | |
-| 10 | [Filter cost breakdowns by agent](#10-filter-cost-breakdowns-by-agent) | moved to [F9](../ui-new/docs/build-plan.md#317-smaller-feature-ideas) | | | 2026-10-28 | | |
-| 11 | [Filter run summaries by date range and project](#11-filter-run-summaries-by-date-range-and-project) | moved to [F10](../ui-new/docs/build-plan.md#317-smaller-feature-ideas) | | | 2026-10-28 | | |
-| 12 | [Say in `/api/health` whether sign-up is allowed](#12-say-in-apihealth-whether-sign-up-is-allowed) | moved to [F11](../ui-new/docs/build-plan.md#317-smaller-feature-ideas) | | | 2026-10-28 | | |
-| 13 | [Include `executionBlocker` on compact issues](#13-include-executionblocker-on-compact-issues) | moved to [F12](../ui-new/docs/build-plan.md#317-smaller-feature-ideas) | | | 2026-10-28 | | |
-| 14 | [Let Keep take an item off the attention feed's aging shelf](#14-let-keep-take-an-item-off-the-attention-feeds-aging-shelf) | candidate | | | 2026-10-28 | | |
-| 15 | [Don't return agent credentials in plain text from the join request list](#15-dont-return-agent-credentials-in-plain-text-from-the-join-request-list) | candidate | | | 2026-10-28 | | |
+| 8 | [Let company search take several assignees, projects or labels](#8-let-company-search-take-several-assignees-projects-or-labels) | moved to [F8](../ui-new/docs/build-plan.md#317-smaller-feature-ideas) · [BRA-201](/BRA/issues/BRA-201) | | | 2026-10-28 | | |
+| 9 | [Mark agent chats in company search results](#9-mark-agent-chats-in-company-search-results) | candidate · [BRA-109](/BRA/issues/BRA-109) | | | 2026-10-28 | | |
+| 10 | [Filter cost breakdowns by agent](#10-filter-cost-breakdowns-by-agent) | moved to [F9](../ui-new/docs/build-plan.md#317-smaller-feature-ideas) · [BRA-202](/BRA/issues/BRA-202) | | | 2026-10-28 | | |
+| 11 | [Filter run summaries by date range and project](#11-filter-run-summaries-by-date-range-and-project) | moved to [F10](../ui-new/docs/build-plan.md#317-smaller-feature-ideas) · [BRA-203](/BRA/issues/BRA-203) | | | 2026-10-28 | | |
+| 12 | [Say in `/api/health` whether sign-up is allowed](#12-say-in-apihealth-whether-sign-up-is-allowed) | moved to [F11](../ui-new/docs/build-plan.md#317-smaller-feature-ideas) · [BRA-204](/BRA/issues/BRA-204) | | | 2026-10-28 | | |
+| 13 | [Include `executionBlocker` on compact issues](#13-include-executionblocker-on-compact-issues) | moved to [F12](../ui-new/docs/build-plan.md#317-smaller-feature-ideas) · [BRA-205](/BRA/issues/BRA-205) | | | 2026-10-28 | | |
+| 14 | [Let Keep take an item off the attention feed's aging shelf](#14-let-keep-take-an-item-off-the-attention-feeds-aging-shelf) | candidate · [BRA-101](/BRA/issues/BRA-101) | | | 2026-10-28 | | |
+| 15 | [Don't return agent credentials in plain text from the join request list](#15-dont-return-agent-credentials-in-plain-text-from-the-join-request-list) | candidate · [BRA-155](/BRA/issues/BRA-155) | | | 2026-10-28 | | |
 | 16 | [Don't merge keyless cases of the same type](#16-dont-merge-keyless-cases-of-the-same-type) | fixed (`6acc4a999`) | `BRA-99-bug-16-a-second-keyless-case-of-a-type-overwrites-the-first` | | 2026-10-29 | | 2026-11-30 |
-| 17 | [Log activity when a case is created, edited or linked](#17-log-activity-when-a-case-is-created-edited-or-linked) | candidate | | | 2026-10-29 | | |
-| 18 | [Let a stalled status card setup be retried](#18-let-a-stalled-status-card-setup-be-retried) | candidate | | | 2026-10-29 | | |
-| 19 | [Return `lastExternalCommentAt` on chats as an ISO date](#19-return-lastexternalcommentat-on-chats-as-an-iso-date) | candidate | | | 2026-11-02 | | |
-| 20 | [Offer the Google Sheets robot account in the tools gallery](#20-offer-the-google-sheets-robot-account-in-the-tools-gallery) | candidate | | | 2026-11-02 | | |
-| 21 | [Let a Paperclip Runner run finish after it writes a status card](#21-let-a-paperclip-runner-run-finish-after-it-writes-a-status-card) | candidate | | | 2026-11-02 | | |
-| 22 | [Record a run's usage in the status card ledger](#22-record-a-runs-usage-in-the-status-card-ledger) | candidate | | | 2026-11-02 | | |
-| 23 | [Close a status card's setup task when a legacy run finishes the card](#23-close-a-status-cards-setup-task-when-a-legacy-run-finishes-the-card) | candidate | | | 2026-11-02 | | |
+| 17 | [Log activity when a case is created, edited or linked](#17-log-activity-when-a-case-is-created-edited-or-linked) | candidate · [BRA-112](/BRA/issues/BRA-112) | | | 2026-10-29 | | |
+| 18 | [Let a stalled status card setup be retried](#18-let-a-stalled-status-card-setup-be-retried) | candidate · [BRA-129](/BRA/issues/BRA-129) | | | 2026-10-29 | | |
+| 19 | [Return `lastExternalCommentAt` on chats as an ISO date](#19-return-lastexternalcommentat-on-chats-as-an-iso-date) | candidate · [BRA-111](/BRA/issues/BRA-111) | | | 2026-11-02 | | |
+| 20 | [Offer the Google Sheets robot account in the tools gallery](#20-offer-the-google-sheets-robot-account-in-the-tools-gallery) | candidate · [BRA-156](/BRA/issues/BRA-156) | | | 2026-11-02 | | |
+| 21 | [Let a Paperclip Runner run finish after it writes a status card](#21-let-a-paperclip-runner-run-finish-after-it-writes-a-status-card) | candidate · [BRA-157](/BRA/issues/BRA-157) | | | 2026-11-02 | | |
+| 22 | [Record a run's usage in the status card ledger](#22-record-a-runs-usage-in-the-status-card-ledger) | candidate · [BRA-130](/BRA/issues/BRA-130) | | | 2026-11-02 | | |
+| 23 | [Close a status card's setup task when a legacy run finishes the card](#23-close-a-status-cards-setup-task-when-a-legacy-run-finishes-the-card) | candidate · [BRA-131](/BRA/issues/BRA-131) | | | 2026-11-02 | | |
 | 24 | [Keep `displayStatus` in compact issue lists](#24-keep-displaystatus-in-compact-issue-lists) | fixed (`9073dba6e`) | `BRA-100-bug-24-compact-task-lists-show-a-monitored-task-as-in-progress` | | 2026-11-05 | | 2026-11-30 |
-| 25 | [Use one effort key for Grok on the Paperclip Runner](#25-use-one-effort-key-for-grok-on-the-paperclip-runner) | candidate | | | 2026-11-05 | | |
-| 26 | [Don't mark a blocker `attention_required` with nothing to attend to](#26-dont-mark-a-blocker-attention_required-with-nothing-to-attend-to) | candidate | | | 2026-11-05 | | |
-| 27 | [Kitchen Sink example: hide config-gated items until the config loads](#27-kitchen-sink-example-hide-config-gated-items-until-the-config-loads) | candidate | | | 2026-11-09 | | |
+| 25 | [Use one effort key for Grok on the Paperclip Runner](#25-use-one-effort-key-for-grok-on-the-paperclip-runner) | candidate · [BRA-158](/BRA/issues/BRA-158) | | | 2026-11-05 | | |
+| 26 | [Don't mark a blocker `attention_required` with nothing to attend to](#26-dont-mark-a-blocker-attention_required-with-nothing-to-attend-to) | candidate · [BRA-113](/BRA/issues/BRA-113) | | | 2026-11-05 | | |
+| 27 | [Kitchen Sink example: hide config-gated items until the config loads](#27-kitchen-sink-example-hide-config-gated-items-until-the-config-loads) | candidate · [BRA-159](/BRA/issues/BRA-159) | | | 2026-11-09 | | |
 | 28 | [Let Claude Runner agents pass verification in the Docker image](#28-let-claude-runner-agents-pass-verification-in-the-docker-image) | fixed | `fix/runner-docker-provider-authority` | [#20710](https://github.com/paperclipai/paperclip/pull/20710) | 2026-11-10 | 2026-11-10 | `6b25a4fe5` (2026-11-17) |
-| 29 | [Don't report the agent JWT secret missing when `BETTER_AUTH_SECRET` covers it](#29-dont-report-the-agent-jwt-secret-missing-when-better_auth_secret-covers-it) | candidate | | | 2026-11-12 | | |
-| 30 | [Run a project workspace's setup command, or drop the field](#30-run-a-project-workspaces-setup-command-or-drop-the-field) | candidate | | | 2026-11-14 | | |
-| 31 | [Enforce an agent's "Create skills" permission, or drop it](#31-enforce-an-agents-create-skills-permission-or-drop-it) | candidate | | | 2026-11-14 | | |
-| 32 | [Honour an agent's heartbeat cooldown, or drop it](#32-honour-an-agents-heartbeat-cooldown-or-drop-it) | candidate | | | 2026-11-14 | | |
-| 33 | [Let a Claude planning task resume after the board replies](#33-let-a-claude-planning-task-resume-after-the-board-replies) | candidate | | | 2026-11-16 | | |
-| 34 | [Refuse approve and reject on budget-override approvals](#34-refuse-approve-and-reject-on-budget-override-approvals) | candidate | | | 2026-10-24 | | |
-| 35 | [Document how an agent reads a Decision's outcome](#35-document-how-an-agent-reads-a-decisions-outcome) | candidate | | | 2026-10-24 | | |
-| 36 | [Stop the skill promising an unenforced CEO-strategy gate](#36-stop-the-skill-promising-an-unenforced-ceo-strategy-gate) | candidate | | | 2026-10-24 | | |
-| 37 | [Log participant changes for every review stage (optional)](#37-log-participant-changes-for-every-review-stage-optional) | candidate | | | 2026-10-24 | | |
-| 38 | [Report the review-stage bypass, with failing tests](#38-report-the-review-stage-bypass-with-failing-tests) | candidate | | | 2026-10-24 | | |
+| 29 | [Don't report the agent JWT secret missing when `BETTER_AUTH_SECRET` covers it](#29-dont-report-the-agent-jwt-secret-missing-when-better_auth_secret-covers-it) | candidate · [BRA-118](/BRA/issues/BRA-118) | | | 2026-11-12 | | |
+| 30 | [Run a project workspace's setup command, or drop the field](#30-run-a-project-workspaces-setup-command-or-drop-the-field) | candidate · [BRA-115](/BRA/issues/BRA-115) | | | 2026-11-14 | | |
+| 31 | [Enforce an agent's "Create skills" permission, or drop it](#31-enforce-an-agents-create-skills-permission-or-drop-it) | candidate · [BRA-116](/BRA/issues/BRA-116) | | | 2026-11-14 | | |
+| 32 | [Honour an agent's heartbeat cooldown, or drop it](#32-honour-an-agents-heartbeat-cooldown-or-drop-it) | candidate · [BRA-117](/BRA/issues/BRA-117) | | | 2026-11-14 | | |
+| 33 | [Let a Claude planning task resume after the board replies](#33-let-a-claude-planning-task-resume-after-the-board-replies) | candidate · [BRA-160](/BRA/issues/BRA-160) | | | 2026-11-16 | | |
+| 34 | [Refuse approve and reject on budget-override approvals](#34-refuse-approve-and-reject-on-budget-override-approvals) | candidate · [BRA-102](/BRA/issues/BRA-102) | | | 2026-10-24 | | |
+| 35 | [Document how an agent reads a Decision's outcome](#35-document-how-an-agent-reads-a-decisions-outcome) | candidate · [BRA-120](/BRA/issues/BRA-120) | | | 2026-10-24 | | |
+| 36 | [Stop the skill promising an unenforced CEO-strategy gate](#36-stop-the-skill-promising-an-unenforced-ceo-strategy-gate) | candidate · [BRA-121](/BRA/issues/BRA-121) | | | 2026-10-24 | | |
+| 37 | [Log participant changes for every review stage (optional)](#37-log-participant-changes-for-every-review-stage-optional) | candidate · [BRA-114](/BRA/issues/BRA-114) | | | 2026-10-24 | | |
+| 38 | [Report the review-stage bypass, with failing tests](#38-report-the-review-stage-bypass-with-failing-tests) | candidate · [BRA-161](/BRA/issues/BRA-161) | | | 2026-10-24 | | |
 | 39 | [Turn off Claude Code's auto memory when an agent has `para-memory-files`](#39-turn-off-claude-codes-auto-memory-when-an-agent-has-para-memory-files) | fixed (step 4b, `b12b95be6f`) | | | 2026-10-24 | | |
 | 40 | [Find why 11 server tests fail on `main` (one file is core)](#40-find-why-11-server-tests-fail-on-main-one-file-is-core) | fixed | `test/bug40` | | 2026-11-18 | | `741e8c5231` (2026-11-18) |
 | 41 | [Give `para-memory-files` a recall tool that exists](#41-give-para-memory-files-a-recall-tool-that-exists) | fixed (`08749b9df`) | `fix/para-memory-recall` | | 2026-11-18 | | `f484c486b` (2026-11-20) |
 | 42 | [Fix or move the 8 test files that fail in a full run on `main`](#42-fix-or-move-the-8-test-files-that-fail-in-a-full-run-on-main) | fixed | `test/tiers` | | 2026-11-18 | | `b6e7076fae` (2026-11-18) |
 | 43 | [Stop a company import from setting an existing agent's access level](#43-stop-a-company-import-from-setting-an-existing-agents-access-level) | fixed on `feat/step-4a` (`fd0acf010`) | | | 2026-11-18 | | |
-| 44 | [Return 409, not 500, when a new label's name is taken](#44-return-409-not-500-when-a-new-labels-name-is-taken) | candidate | | | 2026-11-18 | | |
+| 44 | [Return 409, not 500, when a new label's name is taken](#44-return-409-not-500-when-a-new-labels-name-is-taken) | candidate · [BRA-103](/BRA/issues/BRA-103) | | | 2026-11-18 | | |
 | 45 | [Stop enforcing the four interaction switches that became access actions](#45-stop-enforcing-the-four-interaction-switches-that-became-access-actions) | fixed on `feat/step-4a` (`eedeba3ca`) | | | 2026-11-18 | | |
 | 46 | [Stop the Advanced YAML editor overwriting an agent's hiring access](#46-stop-the-advanced-yaml-editor-overwriting-an-agents-hiring-access) | fixed on `feat/step-4a` (`a17d98cb6`) | | | 2026-11-18 | | |
 | 47 | [Drop the legacy assignment fields from the agent access state](#47-drop-the-legacy-assignment-fields-from-the-agent-access-state) | fixed on `feat/step-4a` (`6706dab30`) | | | 2026-11-18 | | |
@@ -95,16 +93,16 @@ Open bugs are also tasks in the paperclip fork project, labelled `bug`, each tit
 | 51 | [Give runs a title tool now that project-tools is gone](#51-give-runs-a-title-tool-now-that-project-tools-is-gone) | fixed (`846bc008d`, in `main` with 4a) | | | 2026-11-18 | | |
 | 52 | [Use the MCP tool names in the chat directive](#52-use-the-mcp-tool-names-in-the-chat-directive) | fixed (`1137643cc`, in `main` with 4a) | | | 2026-11-18 | | |
 | 53 | [Stop the ACP engine tests writing settings into the repo](#53-stop-the-acp-engine-tests-writing-settings-into-the-repo) | fixed (`b30f07d57f`, `b4d5ecbe9e`) | | | 2026-11-18 | | |
-| 54 | [Check access on the other plugin-origin agent writes](#54-check-access-on-the-other-plugin-origin-agent-writes) | candidate | | | 2026-11-18 | | |
-| 55 | [Make the title route's access refusal requestable](#55-make-the-title-routes-access-refusal-requestable) | candidate | | | 2026-11-18 | | |
+| 54 | [Check access on the other plugin-origin agent writes](#54-check-access-on-the-other-plugin-origin-agent-writes) | candidate · [BRA-162](/BRA/issues/BRA-162) | | | 2026-11-18 | | |
+| 55 | [Make the title route's access refusal requestable](#55-make-the-title-routes-access-refusal-requestable) | candidate · [BRA-119](/BRA/issues/BRA-119) | | | 2026-11-18 | | |
 | 56 | [Decide whether catalog task creation needs a retry key](#56-decide-whether-catalog-task-creation-needs-a-retry-key) | fixed (every MCP write takes `requestId`) | | | 2026-11-18 | | |
-| 57 | [Make `attentionService.list` fast over many failed runs](#57-make-attentionservicelist-fast-over-many-failed-runs) | candidate | | | 2026-11-18 | | |
+| 57 | [Make `attentionService.list` fast over many failed runs](#57-make-attentionservicelist-fast-over-many-failed-runs) | candidate · [BRA-127](/BRA/issues/BRA-127) | | | 2026-11-18 | | |
 | 58 | [Check the scope of a scoped `agents:configure` override](#58-check-the-scope-of-a-scoped-agentsconfigure-override) | fixed on `feat/step-4a` (`1c870f14d`) | | | 2026-11-19 | | |
 | 59 | [Keep provider `access_denied` errors apart from agent access refusals](#59-keep-provider-access_denied-errors-apart-from-agent-access-refusals) | fixed on `feat/step-4a` (`d162c3255`) | | | 2026-11-19 | | |
 | 60 | [Let a worker pick a workspace for its own subtask](#60-let-a-worker-pick-a-workspace-for-its-own-subtask) | fixed on `feat/step-4a` (`1c870f14d`) | | | 2026-11-19 | | |
 | 61 | [Don't write or lock on an access check with no temporary grant](#61-dont-write-or-lock-on-an-access-check-with-no-temporary-grant) | fixed on `feat/step-4a` (`0a1c2721d`) | | | 2026-11-19 | | |
 | 62 | [Steady two server tests that flaked in CI](#62-steady-two-server-tests-that-flaked-in-ci) | fixed (`d5435c29b`, `3a668926a`) | | | 2026-11-19 | | |
-| 63 | [Find what adds 11 close listeners to the HTTP server](#63-find-what-adds-11-close-listeners-to-the-http-server) | candidate | | | 2026-11-19 | | |
+| 63 | [Find what adds 11 close listeners to the HTTP server](#63-find-what-adds-11-close-listeners-to-the-http-server) | candidate · [BRA-128](/BRA/issues/BRA-128) | | | 2026-11-19 | | |
 | 64 | [Find the file that leaves a heartbeat run behind for heartbeat-task-drain](#64-find-the-file-that-leaves-a-heartbeat-run-behind-for-heartbeat-task-drain) | fixed (`877fe4dd7`, `ec3d65627`) | | | 2026-11-20 | | |
 | 65 | [Tag the running image as previous before Compose builds the new one](#65-tag-the-running-image-as-previous-before-compose-builds-the-new-one) | fixed (`49b1c703d`) | | | 2026-11-20 | | |
 | 66 | [Let the database decide a lease that looks expired on the server's clock](#66-let-the-database-decide-a-lease-that-looks-expired-on-the-servers-clock) | fixed (`c67fff236`) | | | 2026-11-20 | | |
@@ -114,29 +112,29 @@ Open bugs are also tasks in the paperclip fork project, labelled `bug`, each tit
 | 70 | [Find the bundled skills folder from a nested worktree](#70-find-the-bundled-skills-folder-from-a-nested-worktree) | fixed (`e6e1b65da8`) | | | 2026-11-21 | | |
 | 71 | [Fix the opt-in chat and email channel failures on `main`](#71-fix-the-opt-in-chat-and-email-channel-failures-on-main) | fixed (`5be9021f8e`) | | | 2026-11-21 | | |
 | 72 | [Steady the server tests that fail only under a full local run's load](#72-steady-the-server-tests-that-fail-only-under-a-full-local-runs-load) | fixed (`7058a272a5`, `f4f04c17a9`) | | | 2026-11-21 | | |
-| 73 | [Share the worktree folder and base-ref rules between a run and its preview](#73-share-the-worktree-folder-and-base-ref-rules-between-a-run-and-its-preview) | candidate | | | 2026-11-21 | | |
+| 73 | [Share the worktree folder and base-ref rules between a run and its preview](#73-share-the-worktree-folder-and-base-ref-rules-between-a-run-and-its-preview) | candidate · [BRA-125](/BRA/issues/BRA-125) | | | 2026-11-21 | | |
 | 74 | [Loosen `controller-instance-lease`'s wall-clock bound on a blocked renewal](#74-loosen-controller-instance-leases-wall-clock-bound-on-a-blocked-renewal) | fixed (`400317287b`) | | | 2026-11-21 | | |
-| 75 | [Stop redacting the run manifest's credential row](#75-stop-redacting-the-run-manifests-credential-row) | candidate | | | 2026-11-22 | | |
-| 76 | [Record and preview a run's full environment key list](#76-record-and-preview-a-runs-full-environment-key-list) | candidate | | | 2026-11-22 | | |
-| 77 | [Find the package test that failed once in a local `test:quick`](#77-find-the-package-test-that-failed-once-in-a-local-testquick) | candidate | | | 2026-11-22 | | |
-| 78 | [Tell the agent when its permission request is denied](#78-tell-the-agent-when-its-permission-request-is-denied) | candidate | | | 2026-11-22 | | |
+| 75 | [Stop redacting the run manifest's credential row](#75-stop-redacting-the-run-manifests-credential-row) | candidate · [BRA-105](/BRA/issues/BRA-105) | | | 2026-11-22 | | |
+| 76 | [Record and preview a run's full environment key list](#76-record-and-preview-a-runs-full-environment-key-list) | candidate · [BRA-126](/BRA/issues/BRA-126) | | | 2026-11-22 | | |
+| 77 | [Find the package test that failed once in a local `test:quick`](#77-find-the-package-test-that-failed-once-in-a-local-testquick) | candidate · [BRA-132](/BRA/issues/BRA-132) | | | 2026-11-22 | | |
+| 78 | [Tell the agent when its permission request is denied](#78-tell-the-agent-when-its-permission-request-is-denied) | candidate · [BRA-104](/BRA/issues/BRA-104) | | | 2026-11-22 | | |
 | 79 | [Make the run preview's "writes no files" test ignore other files' temp folders](#79-make-the-run-previews-writes-no-files-test-ignore-other-files-temp-folders) | fixed (`2789106d6e`) | | | 2026-11-22 | | |
 | 80 | [Give `nested-clone-migration`'s expire-and-restore test room on a loaded CI runner](#80-give-nested-clone-migrations-expire-and-restore-test-room-on-a-loaded-ci-runner) | fixed (`fc9c76393b`) | | | 2026-11-22 | | |
-| 81 | [Make `paperclip-skill-utils` read the skills folder from the repo, not the current directory](#81-make-paperclip-skill-utils-read-the-skills-folder-from-the-repo-not-the-current-directory) | candidate | | | 2026-11-22 | | |
-| 82 | [Time test waits on the monotonic clock: the desktop's wall clock jumps](#82-time-test-waits-on-the-monotonic-clock-the-desktops-wall-clock-jumps) | candidate | | | 2026-11-22 | | |
-| 83 | [Stop the runtime service `workspace-runtime`'s sibling test leaves running](#83-stop-the-runtime-service-workspace-runtimes-sibling-test-leaves-running) | candidate | | | 2026-11-23 | | |
-| 84 | [Don't send the string "null" as a no-task run's task brief](#84-dont-send-the-string-null-as-a-no-task-runs-task-brief) | candidate | | | 2026-11-23 | | |
+| 81 | [Make `paperclip-skill-utils` read the skills folder from the repo, not the current directory](#81-make-paperclip-skill-utils-read-the-skills-folder-from-the-repo-not-the-current-directory) | candidate · [BRA-133](/BRA/issues/BRA-133) | | | 2026-11-22 | | |
+| 82 | [Time test waits on the monotonic clock: the desktop's wall clock jumps](#82-time-test-waits-on-the-monotonic-clock-the-desktops-wall-clock-jumps) | candidate · [BRA-134](/BRA/issues/BRA-134) | | | 2026-11-22 | | |
+| 83 | [Stop the runtime service `workspace-runtime`'s sibling test leaves running](#83-stop-the-runtime-service-workspace-runtimes-sibling-test-leaves-running) | candidate · [BRA-135](/BRA/issues/BRA-135) | | | 2026-11-23 | | |
+| 84 | [Don't send the string "null" as a no-task run's task brief](#84-dont-send-the-string-null-as-a-no-task-runs-task-brief) | candidate · [BRA-122](/BRA/issues/BRA-122) | | | 2026-11-23 | | |
 | 85 | [Say which approval an approval wake is about](#85-say-which-approval-an-approval-wake-is-about) | fixed for `claude_local` (step 5 wake) | | | 2026-11-23 | | |
-| 86 | [Send the chat directive once per chat session, not every turn](#86-send-the-chat-directive-once-per-chat-session-not-every-turn) | candidate | | | 2026-11-23 | | |
+| 86 | [Send the chat directive once per chat session, not every turn](#86-send-the-chat-directive-once-per-chat-session-not-every-turn) | candidate · [BRA-110](/BRA/issues/BRA-110) | | | 2026-11-23 | | |
 | 87 | [Store a run's whole prompt, not the first 16,384 characters](#87-store-a-runs-whole-prompt-not-the-first-16384-characters) | fixed (step 5, `5c3cea6c21`) | | | 2026-11-23 | | |
 | 88 | [Give `claude_local` runs the instruction working-copy guidance](#88-give-claude_local-runs-the-instruction-working-copy-guidance) | fixed (step 5, `41427fffda`) | | | 2026-11-23 | | |
-| 89 | [Stop prompt texts naming Runner tools and curl recipes runs don't use](#89-stop-prompt-texts-naming-runner-tools-and-curl-recipes-runs-dont-use) | candidate | | | 2026-11-23 | | |
+| 89 | [Stop prompt texts naming Runner tools and curl recipes runs don't use](#89-stop-prompt-texts-naming-runner-tools-and-curl-recipes-runs-dont-use) | candidate · [BRA-123](/BRA/issues/BRA-123) | | | 2026-11-23 | | |
 | 90 | [Keep the agent's instructions after Claude compacts a session](#90-keep-the-agents-instructions-after-claude-compacts-a-session) | fixed (step 5, `41427fffda`) | | | 2026-11-23 | | |
-| 91 | [Show a run's whole prompt size in the Transcript tab's prompt card](#91-show-a-runs-whole-prompt-size-in-the-transcript-tabs-prompt-card) | candidate | | | 2026-11-24 | | |
+| 91 | [Show a run's whole prompt size in the Transcript tab's prompt card](#91-show-a-runs-whole-prompt-size-in-the-transcript-tabs-prompt-card) | candidate · [BRA-124](/BRA/issues/BRA-124) | | | 2026-11-24 | | |
 | 92 | [List the whole company skill library in a run's system prompt, as intended](#92-list-the-whole-company-skill-library-in-a-runs-system-prompt-as-intended) | fixed (step 5, `41427fffda`) | | | 2026-11-24 | | |
-| 93 | [A run preview on a finished task fails with a server error](#93-a-run-preview-on-a-finished-task-fails-with-a-server-error) | candidate | | | 2026-11-24 | | |
-| 94 | [An "Other" answer shows its option id in the answer summary](#94-an-other-answer-shows-its-option-id-in-the-answer-summary) | candidate | | | 2026-11-24 | | |
-| 95 | [A comment an earlier run handled is sent again as new](#95-a-comment-an-earlier-run-handled-is-sent-again-as-new) | candidate | | | 2026-11-24 | | |
+| 93 | [A run preview on a finished task fails with a server error](#93-a-run-preview-on-a-finished-task-fails-with-a-server-error) | candidate · [BRA-106](/BRA/issues/BRA-106) | | | 2026-11-24 | | |
+| 94 | [An "Other" answer shows its option id in the answer summary](#94-an-other-answer-shows-its-option-id-in-the-answer-summary) | candidate · [BRA-107](/BRA/issues/BRA-107) | | | 2026-11-24 | | |
+| 95 | [A comment an earlier run handled is sent again as new](#95-a-comment-an-earlier-run-handled-is-sent-again-as-new) | candidate · [BRA-108](/BRA/issues/BRA-108) | | | 2026-11-24 | | |
 | 96 | [Paperclip doesn't record when Claude compacts a CLI session](#96-paperclip-doesnt-record-when-claude-compacts-a-cli-session) | fixed (step 5, `767dbbfad8`) | | | 2026-11-24 | | |
 | 97 | [Drop the double brackets on the run message's documents line](#97-drop-the-double-brackets-on-the-run-messages-documents-line) | fixed (step 5, `767dbbfad8`) | | | 2026-11-25 | | |
 | 98 | [Don't repeat the last run's summary when the agent's comment says the same](#98-dont-repeat-the-last-runs-summary-when-the-agents-comment-says-the-same) | fixed (step 5, `767dbbfad8`) | | | 2026-11-25 | | |
@@ -157,12 +155,12 @@ Open bugs are also tasks in the paperclip fork project, labelled `bug`, each tit
 | 113 | [An engine change is refused while the agent's connection needs reconnecting](#113-an-engine-change-is-refused-while-the-agents-connection-needs-reconnecting) | fixed (`feee453263`, deployed 2026-11-29) | `fix/engine-default` | | 2026-11-29 | | 2026-11-29 |
 | 114 | [Core tests fail inside an agent run on server1](#114-core-tests-fail-inside-an-agent-run-on-server1) | fixed (`05221e1803`, deployed; the 8 core files `ccc43cd419`, deployed; checked in an agent run 2026-12-01, [BRA-149](/BRA/issues/BRA-149)) | `agent-run-checks`, `agent-run-env` | | 2026-11-29 | | |
 | 115 | [Opening a task in ui-new doesn't mark it read](#115-opening-a-task-in-ui-new-doesnt-mark-it-read) | fixed (`e0cd29de5`) | `BRA-48-recent-tasks-the-read-dot-doesn-t-behave-as-expected` | | 2026-11-29 | | 2026-11-29 |
-| 116 | [A comment toast has no snippet in authenticated mode](#116-a-comment-toast-has-no-snippet-in-authenticated-mode) | candidate | | | 2026-11-29 | | |
+| 116 | [A comment toast has no snippet in authenticated mode](#116-a-comment-toast-has-no-snippet-in-authenticated-mode) | candidate · [BRA-143](/BRA/issues/BRA-143) | | | 2026-11-29 | | |
 | 117 | [Adding a skill source copies the whole repository into every skill](#117-adding-a-skill-source-copies-the-whole-repository-into-every-skill) | fixed (`c6e3328e58`, not deployed) | `skills-scan-mode` | | 2026-11-29 | | 2026-11-29 |
-| 118 | [The catalog install dialog switches to its reinstall state mid-install](#118-the-catalog-install-dialog-switches-to-its-reinstall-state-mid-install) | candidate | | | 2026-11-30 | | |
-| 119 | [The skill audit reports Paperclip app links as broken links](#119-the-skill-audit-reports-paperclip-app-links-as-broken-links) | candidate | | | 2026-11-30 | | |
-| 120 | [Installing a Paperclip catalog skill toasts audit warnings that read as a failure](#120-installing-a-paperclip-catalog-skill-toasts-audit-warnings-that-read-as-a-failure) | candidate | | | 2026-11-30 | | |
-| 121 | [E2E can't find Playwright's browser in an agent run with its own home folder](#121-e2e-cant-find-playwrights-browser-in-an-agent-run-with-its-own-home-folder) | fixed (the image sets the variable, `ccc43cd419`, deployed; sealed runs inherit it, `SEALED_HOST_ENV_KEYS`, not deployed) | `agent-run-env` | | 2026-12-01 | | |
+| 118 | [The catalog install dialog switches to its reinstall state mid-install](#118-the-catalog-install-dialog-switches-to-its-reinstall-state-mid-install) | candidate · [BRA-145](/BRA/issues/BRA-145) | | | 2026-11-30 | | |
+| 119 | [The skill audit reports Paperclip app links as broken links](#119-the-skill-audit-reports-paperclip-app-links-as-broken-links) | candidate · [BRA-146](/BRA/issues/BRA-146) | | | 2026-11-30 | | |
+| 120 | [Installing a Paperclip catalog skill toasts audit warnings that read as a failure](#120-installing-a-paperclip-catalog-skill-toasts-audit-warnings-that-read-as-a-failure) | candidate · [BRA-147](/BRA/issues/BRA-147) | | | 2026-11-30 | | |
+| 121 | [E2E can't find Playwright's browser in an agent run with its own home folder](#121-e2e-cant-find-playwrights-browser-in-an-agent-run-with-its-own-home-folder) | fixed (the image sets the variable, `ccc43cd419`, deployed; sealed runs inherit it, `SEALED_HOST_ENV_KEYS`, not deployed) · [BRA-154](/BRA/issues/BRA-154) | `agent-run-env` | | 2026-12-01 | | |
 
 Entries 34–39 were the build plan's stage 2a list until Nov 16, 2026 (2a-1 to 2a-6). Its 2a-7, the
 plugin SDK link on Windows, is entry 4.

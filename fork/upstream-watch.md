@@ -10,7 +10,7 @@ by cherry-pick from these reviews.
 - **Last checked:** 2026-11-21
 
 Decisions: **taken** (with our commit), **skipped** (with the reason), **port later** (a good idea
-whose code doesn't fit; becomes a task or a build plan entry), **deferred** (noted, not taken now; re-evaluate in a later review), **pending** (reported, not decided).
+whose code doesn't fit; becomes a Paperclip task labelled `upstream`), **deferred** (noted, not taken now; re-evaluate in a later review), **pending** (reported, not decided).
 
 "Last reviewed" tracks upstream `master` commits only. Open upstream pull requests aren't on
 `master`, so they're tracked by number in the review entries below; each one taken comes in as a

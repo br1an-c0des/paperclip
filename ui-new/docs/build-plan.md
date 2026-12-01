@@ -13,6 +13,12 @@ below were written before that and keep their numbering (3.1–3.17, F1–F12): 
 feature is picked up. The hard-fork plan's own steps (Claude-native runs, Paperclip over MCP, one
 prompt builder, first-class chat) come before most of them.
 
+**Open work is tracked in Paperclip (since 2026-12-01, [BRA-153](/BRA/issues/BRA-153)):** every unfinished
+entry below has a task in the paperclip fork project, labelled `build-plan`, and each section names
+its task. This plan keeps the reasoning and the designs; the task holds the status. A new idea starts
+as a task (labelled `idea` until it's decided), not as a new entry here. Permission roles are
+[BRA-188](/BRA/issues/BRA-188); the API gaps in [decisions.md](decisions.md) that could now be server changes are [BRA-189](/BRA/issues/BRA-189).
+
 How it fits with the other redesign docs:
 
 | Doc | Answers |
@@ -35,7 +41,8 @@ How it fits with the other redesign docs:
 How an idea is sorted, since the hard fork:
 
 - If the API already stores it, it's stage 1 (the UI), even when the old UI never shows it that way.
-- If something is wrong, it's a bug: [fork/upstream-fixes.md](../../fork/upstream-fixes.md).
+- If something is wrong, it's a bug: a Paperclip task labelled `bug` (the old list,
+  [fork/upstream-fixes.md](../../fork/upstream-fixes.md), is frozen).
 - If it adds something (new storage, API fields or filters, agent behaviour), it's a feature: stage
   3, built in core.
 
@@ -557,6 +564,8 @@ Progress:
 
 ##### Upstream changes to integrate
 
+**Open rows:** U177 and U178 (to build) and U181–U189 (to check) are [BRA-176](/BRA/issues/BRA-176); U136 (app views) is [BRA-191](/BRA/issues/BRA-191).
+
 `ui-new` kept adopting upstream's changes, not just staying compatible. Every sync change that
 affected the board got a line here, with an outcome, before `new-ui` (now `main`) moved. Each
 capability row's "Upstream sync" note links its line here. The last sync was 2026-11-17 (U177–U181);
@@ -979,6 +988,8 @@ alone; anything else is deferred or waits on upstream.
 
 ### 3.1 Custom statuses and status rules
 
+**Task:** [BRA-177](/BRA/issues/BRA-177)
+
 - **Have:** seven fixed statuses. Review and approval stages start on `in_review` and `done`.
 - **Missing:** your own status names, and rules on other statuses.
 - **Approach:** decided ([question 3](#questions-for-you)): keep the seven as the underlying state,
@@ -991,6 +1002,8 @@ alone; anything else is deferred or waits on upstream.
 
 ### 3.2 Custom fields
 
+**Task:** [BRA-178](/BRA/issues/BRA-178)
+
 - **Have:** labels, priority, project, goal, billing code.
 - **Missing:** typed fields per project (text, number, select, date, person) shown as list columns.
 - **Approach:** plugin tables for field definitions per project and values per task, plus agent tools
@@ -999,6 +1012,8 @@ alone; anything else is deferred or waits on upstream.
   what it has loaded, or the plugin returns matching task IDs.
 
 ### 3.3 Lists and sprints (on hold)
+
+**Task:** [BRA-73](/BRA/issues/BRA-73) (spaces, lists, folders and sprints), with [BRA-90](/BRA/issues/BRA-90)–[BRA-93](/BRA/issues/BRA-93)
 
 On hold since Oct 26, 2026 ([decision 14](decisions.md#14-lists-need-their-own-storage-so-theyre-on-hold)). Boards
 [L1 to L4](design/boards.md#lists-on-hold) draw it: the task list grouped by list, a list's panel, New list, and a
@@ -1015,6 +1030,8 @@ Lists section on the dashboard.
 
 ### 3.4 Project knowledge base
 
+**Task:** [BRA-179](/BRA/issues/BRA-179)
+
 - **Have:** task documents and files, project descriptions, workspace file references on tasks.
 - **Missing:** documents and files owned by a project, references to repo files, and getting them to
   every run with a short description of each.
@@ -1027,6 +1044,8 @@ Lists section on the dashboard.
 - **Risk:** low as a plugin.
 
 ### 3.5 Memory service
+
+**Task:** [BRA-180](/BRA/issues/BRA-180)
 
 - **Have:** three memory systems that don't coordinate (decision 5): `para-memory-files`, Claude
   Code's auto memory, and memory connectors. None of them recalls or saves on its own; each depends
@@ -1044,6 +1063,8 @@ Lists section on the dashboard.
 
 ### 3.6 Voting
 
+**Task:** [BRA-192](/BRA/issues/BRA-192) (tabled)
+
 Tabled Oct 24, 2026, and may be dropped. The sketch below is kept as a record, not as planned work.
 
 - **Have:** Decisions (people only), and cards that only one actor answers.
@@ -1055,6 +1076,8 @@ Tabled Oct 24, 2026, and may be dropped. The sketch below is kept as a record, n
 
 ### 3.7 Announcement channels
 
+**Task:** [BRA-75](/BRA/issues/BRA-75)
+
 - **Have:** comments on tasks, chats with single agents, Slack and other chat connectors.
 - **Missing:** one message to many agents that each records or acts on.
 - **Approach:** plugin channels with members (all agents, or some), and an agent tool to read unseen
@@ -1064,6 +1087,8 @@ Tabled Oct 24, 2026, and may be dropped. The sketch below is kept as a record, n
 - **Risk:** low.
 
 ### 3.8 Assigned comments and review assignments
+
+**Task:** [BRA-181](/BRA/issues/BRA-181)
 
 - **Have:** mentions, review stages, requests addressed to a named person or agent.
 - **Missing:** a comment assigned to someone, which stays open until they resolve it.
@@ -1075,6 +1100,8 @@ Tabled Oct 24, 2026, and may be dropped. The sketch below is kept as a record, n
   upstream's review-stage work lands.
 
 ### 3.9 Meetings
+
+**Task:** [BRA-76](/BRA/issues/BRA-76)
 
 - **Have:** routines with schedule triggers, ordinary tasks with threads and documents, fast responses
   (`enableFastResponses`), Codex fast mode.
@@ -1103,6 +1130,8 @@ Tabled Oct 24, 2026, and may be dropped. The sketch below is kept as a record, n
 
 ### 3.10 Core skill add-on
 
+**Superseded (2026-12-01):** since the hard fork, fork guidance goes straight into the `paperclip` skill and the system prompt (step 5). The convention still open, agents @-mentioning the user, is [BRA-63](/BRA/issues/BRA-63).
+
 - **Have:** upstream's `paperclip` skill, and a company skill library that can import skills.
 - **Missing:** fork guidance: say who the agent is waiting on with an `@user` mention, use the plugin's
   tools, follow fork conventions.
@@ -1112,6 +1141,8 @@ Tabled Oct 24, 2026, and may be dropped. The sketch below is kept as a record, n
 - **Risk:** none. It can start during stage 1, once the first convention is worth teaching.
 
 ### 3.11 Runner visibility beyond the API
+
+**Task:** [BRA-193](/BRA/issues/BRA-193) (only if the Runner comes back)
 
 - **Wanted** ([question 6](#questions-for-you)): session history, sandbox state, the Runner's own
   logs, and costs and usage.
@@ -1124,6 +1155,8 @@ Tabled Oct 24, 2026, and may be dropped. The sketch below is kept as a record, n
   plugins can't read runs.
 
 ### 3.12 Chat outside tasks (dropped, kept as a long-term idea)
+
+**Task:** [BRA-68](/BRA/issues/BRA-68) (hard-fork step 6); prompt suggestions [BRA-169](/BRA/issues/BRA-169)
 
 Kept as a long-term idea on Oct 27, 2026, after using the built-in chat: ultimately, agent chat should
 be taken out of the task system and built as its own flow, designed for conversation rather than
@@ -1172,6 +1205,8 @@ messenger would have used. Agent-initiated messages are a separate feature
 
 ### 3.13 Briefings and reports
 
+**Task:** [BRA-182](/BRA/issues/BRA-182)
+
 Raised in discussion on Oct 24, 2026. The agent writes to you first: a morning briefing, other
 scheduled reports, and a report when a milestone is reached. Delivery into the chat now exists
 upstream (below); plugins are added only where needed. This is its own feature, added to the
@@ -1209,6 +1244,8 @@ built-in chat as it is.
 
 ### 3.14 Company instructions (COMPANY.md)
 
+**Task:** [BRA-183](/BRA/issues/BRA-183)
+
 An idea raised Oct 27, 2026; not designed or scheduled yet.
 
 - **The idea:** a `COMPANY.md` document that behaves like an agent's `AGENTS.md`, but for the whole
@@ -1240,6 +1277,8 @@ An idea raised Oct 27, 2026; not designed or scheduled yet.
 
 ### 3.15 An in-app guide to Paperclip
 
+**Task:** [BRA-184](/BRA/issues/BRA-184)
+
 An idea raised Oct 28, 2026, while going through the M7 audit's decisions; not designed or scheduled
 yet.
 
@@ -1263,6 +1302,8 @@ yet.
   upstream changes features; and whether it's for first-time users only or a reference too.
 
 ### 3.16 Upstream's Coordinator workspace
+
+**Done:** decided Nov 8 and built Nov 9 (U36, board 14b).
 
 Raised Oct 29, 2026, when the upstream sync outlined #17983 (`71f0c0c99`, Oct 26–29); the user wants it
 investigated and designed for `ui-new`. Compared on Nov 8; decided (below).
@@ -1296,6 +1337,8 @@ investigated and designed for `ui-new`. Compared on Nov 8; decided (below).
 
 ### 3.17 Smaller feature ideas
 
+**Tasks:** F1 [BRA-194](/BRA/issues/BRA-194), F2 [BRA-195](/BRA/issues/BRA-195), F3 [BRA-196](/BRA/issues/BRA-196), F4 [BRA-197](/BRA/issues/BRA-197), F5 [BRA-198](/BRA/issues/BRA-198), F6 [BRA-199](/BRA/issues/BRA-199), F7 [BRA-200](/BRA/issues/BRA-200), F8 [BRA-201](/BRA/issues/BRA-201), F9 [BRA-202](/BRA/issues/BRA-202), F10 [BRA-203](/BRA/issues/BRA-203), F11 [BRA-204](/BRA/issues/BRA-204), F12 [BRA-205](/BRA/issues/BRA-205)
+
 Small additions to the server or an adapter, collected from stage 2b and the upstream fixes list on
 Nov 16, 2026. None fits a plugin. Each may go upstream, where upstream's `CONTRIBUTING.md` asks for
 agreement in its Discord `#dev` channel before feature code is written, or wait for stage 4 or the
@@ -1317,6 +1360,8 @@ hard fork. "Today" is what `ui-new` does without it.
 | F12 | `executionBlocker` on compact issues (`CompactIssue` and the compact list query) | A list row can't tell why an interrupted task is blocked before offering Retry | Retry on list rows reads the interruption's run | Upstream fix 13 |
 
 ### 3.18 Importing from a repo, and project skills
+
+**Task:** [BRA-185](/BRA/issues/BRA-185)
 
 Raised Nov 18, 2026, while designing hard-fork step 4b; not designed or scheduled yet.
 
@@ -1348,6 +1393,8 @@ Raised Nov 18, 2026, while designing hard-fork step 4b; not designed or schedule
   shows in Paperclip; and whether an imported item tracks the repo or becomes an editable copy.
 
 ### 3.19 GitHub without Paperclip's cloud: your own GitHub App
+
+**Task:** [BRA-186](/BRA/issues/BRA-186)
 
 Raised Nov 20, 2026, after step 4b's real-run check; not designed or scheduled yet.
 
@@ -1384,6 +1431,8 @@ Raised Nov 20, 2026, after step 4b's real-run check; not designed or scheduled y
 
 ### 3.20 A dedicated workspaces page
 
+**Task:** [BRA-187](/BRA/issues/BRA-187)
+
 Raised Nov 21, 2026, while designing hard-fork step 4b part 3 (worktrees by default,
 [step-4b-parts-2-3.md](../../fork/step-4b-parts-2-3.md)); not designed or scheduled yet.
 
@@ -1405,6 +1454,8 @@ Raised Nov 21, 2026, while designing hard-fork step 4b part 3 (worktrees by defa
   Close's.
 
 ### 3.21 Agent inboxes: a recent-changes feed for agents
+
+**Task:** [BRA-190](/BRA/issues/BRA-190)
 
 Raised Nov 23, 2026, while designing hard-fork step 5 (the prompt builder); low priority, an idea to
 investigate or experiment with. Not designed or scheduled.
@@ -1470,5 +1521,9 @@ All answered Oct 24, 2026.
 - There are no more upstream syncs. When the upstream watch cherry-picks a change that affects the
   board, give it a line in [Upstream changes to integrate](#upstream-changes-to-integrate), with an
   outcome, and link it from its capability row.
+- Status lives in Paperclip. When a feature here is picked up, designed or finished, update its task;
+  edit this plan only when the design or the decision changes, and keep the section's task link.
+- A new idea or feature is a Paperclip task first. Add a section here only once it needs written
+  design notes, with its task link at the top.
 - When a question above is answered, edit the entries it affects, and mark the question answered with
   a link to them. Keep the numbering, since other entries refer to questions by number.

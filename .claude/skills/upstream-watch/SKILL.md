@@ -90,8 +90,9 @@ touching any tree: `git merge-tree --write-tree --name-only --merge-base=<sha>^ 
 the conflicting files (none means it applies cleanly). Say which in the report. Note migrations (`packages/db/src/migrations`): an upstream migration numbered
 past ours needs renumbering when cherry-picked.
 
-Also check [fork/upstream-fixes.md](../../../fork/upstream-fixes.md): an upstream commit that fixes
-one of our listed bugs goes in category 2 with the entry number.
+Also check the open `bug` tasks in the paperclip fork project (Paperclip on server1; the frozen
+[fork/upstream-fixes.md](../../../fork/upstream-fixes.md) has the write-ups for bugs 1–121): an
+upstream commit that fixes one of them goes in category 2 with the task number.
 
 ## 4. Report and stop
 
@@ -166,7 +167,8 @@ the build plan with a proposed outcome, as the sync skill used to.
 Update the ledger: "Last reviewed" becomes `TIP`, and each candidate's decision is final (taken with
 its new commit, skipped, port later). Commit the ledger on the branch. Then tell the user, in chat:
 what was taken, what conflicted and how it was resolved, the checks and their results, and anything
-left to port by hand. Remind them that a server change reaches server1 only once the deployment
+left to port by hand. Each "port later" becomes a task in the paperclip fork project, labelled
+`upstream`, with the pull request and why it's worth porting. Remind them that a server change reaches server1 only once the deployment
 builds from source (hard-fork step 2).
 
 ## 8. Finish (only after the user approves)

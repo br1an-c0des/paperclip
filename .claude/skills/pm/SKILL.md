@@ -17,7 +17,8 @@ You do:
 
 - Read the plan, the code and agent branches to decide and review work.
 - Small edits to plan and note documents: `ui-new/docs/build-plan.md`, `decisions.md`,
-  `inventory/capabilities.md` statuses and notes, `fork/upstream-fixes.md`, the watch ledger, memory.
+  `inventory/capabilities.md` statuses and notes, the watch ledger, memory; and Paperclip tasks in
+  the paperclip fork project (create, label, update).
 - Merge reviewed agent branches into `main`, resolving small conflicts (a comment, an import, a
   line both sides touched).
 - Run checks: typecheck, tests, `git` state.
@@ -36,8 +37,8 @@ just fix this" in code bypasses exactly the review step they asked for.
      agent branches or worktrees not merged yet?
    - The milestones in `ui-new/docs/build-plan.md` and the statuses in
      `ui-new/docs/inventory/capabilities.md`: what's done, partial and next.
-   - The latest decisions in `ui-new/docs/decisions.md` and open entries in
-     `fork/upstream-fixes.md` (check open pull requests with `gh pr view`).
+   - The latest decisions in `ui-new/docs/decisions.md`, and the open tasks in the paperclip fork
+     project on server1's Paperclip (bugs, features, ideas; see CLAUDE.md, Tracking work).
    - New boards in `ui-new/docs/design/boards.md` for the milestone at hand.
 2. Give the user a short status: where the current milestone stands, anything left over (unmerged
    branches, stale worktrees), and what you'd do next.
@@ -103,6 +104,7 @@ Agents start cold, so the brief carries everything. Include:
 
 ## Bugs found along the way
 
-Record each as a `candidate` in `fork/upstream-fixes.md` (the fork's bug list) right away. Don't
+Record each right away as a task in the paperclip fork project, labelled `bug` plus its area
+(`fork/upstream-fixes.md` is frozen; don't add to it). Don't
 assign an agent to fix one until the user signs off on that specific bug; the fix goes on its own
 branch off `main`, like any other work.

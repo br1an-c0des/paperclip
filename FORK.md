@@ -128,11 +128,16 @@ bind-mounted from `<PAPERCLIP_DATA_ROOT>/home`. Everything is visible on the hos
 - Private GitHub repos: Paperclip uses a company secret named `GITHUB_TOKEN` (or `GH_TOKEN` /
   `PAPERCLIP_GITHUB_TOKEN`), falling back to the server's `GITHUB_TOKEN` env var. The token goes
   to git through a credential helper limited to `https://github.com`, never onto disk.
-- Not yet checked: how agents themselves push branches or open PRs from inside the container (the
-  `gh` CLI is in the image, but how it's authenticated hasn't been looked at).
+- Agents push branches from inside the container through a Paperclip GitHub connection and the
+  per-operation credential broker (step 4b; bugs 99 and 100, deployed 2026-11-25), with the agent
+  as commit author ([doc/execution-github-identity.md](doc/execution-github-identity.md)).
 
 ## Open items
 
+Open items are Paperclip tasks in the paperclip fork project since 2026-12-01 ([BRA-153](/BRA/issues/BRA-153)).
+
 - Optionally, a GitHub Actions workflow that builds the image and publishes it to
-  `ghcr.io/br1an-c0des/paperclip`, so server1 only pulls instead of building.
-- Agent git push / PR authentication inside the container (see above).
+  `ghcr.io/br1an-c0des/paperclip`, so server1 only pulls instead of building: [BRA-174](/BRA/issues/BRA-174).
+- Agent git push / PR authentication inside the container: settled. Runs get GitHub through a
+  Paperclip connection and the credential broker (step 4b, bugs 99 and 100), and agents push their
+  branches. Our own GitHub App, instead of upstream's cloud broker, is [BRA-186](/BRA/issues/BRA-186).

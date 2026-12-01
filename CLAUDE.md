@@ -40,8 +40,9 @@ set up for one person running Claude agents.
   ([deploy/README.md](deploy/README.md#automatic-backups)).
 - **Upstream changes come in by choice**, through the `upstream-watch` skill (`/upstream-watch`):
   review, pick, cherry-pick on a branch, approve. Never merge `master` into `main`.
-- **Bugs** go in [fork/upstream-fixes.md](fork/upstream-fixes.md), the fork's bug list (the name
-  is historical). Fix them in our tree.
+- **Bugs, features, ideas and chores are Paperclip tasks** in the paperclip fork project on server1
+  ([Tracking work](#tracking-work)). [fork/upstream-fixes.md](fork/upstream-fixes.md) is frozen as
+  the history of bugs 1–121; don't add to it. Fix bugs in our tree.
 - **`ui-new` talks to the API** (`/api`, proxied to the server on :3100) and imports types from
   `@paperclipai/shared` with `import type`. When the API lacks something, change the server rather
   than designing around the gap. The old React UI (`ui/`) was removed on 2026-11-17: it's in git at
@@ -58,6 +59,27 @@ set up for one person running Claude agents.
 - `pnpm` isn't installed globally on this machine; use `corepack pnpm`.
 - For the repo's conventions (repo map, dev setup, API rules), see `AGENTS.md`. Its pull-request
   template and Paperclip-issue workflow rules are upstream's and don't apply here.
+
+## Tracking work
+
+Since 2026-12-01 ([BRA-153](/BRA/issues/BRA-153)), every open item lives in one place: the
+**paperclip fork** project in server1's Paperclip (company prefix `BRA`). That covers bugs, features,
+ideas, chores, upstream ports and follow-ups. The plan docs (the build plan, the hard-fork plan,
+design notes) keep the reasoning and designs and link to their tasks; they don't track status.
+
+- **Found a bug or a follow-up?** Create a task in the project, backlog unless it's urgent, with a
+  title saying what's wrong and a description saying where and the likely fix. Don't add to
+  `fork/upstream-fixes.md`.
+- **A new idea or feature:** one task, even if it's large. It's the kickoff task for any design work
+  that follows; split it into subtasks once it's designed.
+- **Labels:** one kind, one source if it has one, then areas.
+
+  | Group | Labels |
+  | --- | --- |
+  | Kind | `bug`, `feature`, `idea` (undecided: investigate first), `question`, `ui-polish`, `docs`, `tests`, `epic` (a task with children) |
+  | Source | `build-plan`, `hard-fork`, `upstream` (the upstream watch and its ports) |
+  | Area | `tasks`, `agents`, `chat`, `runs`, `mcp`, `nav`, `settings`, `activity`, `infra` (deploy, CI, the image), `security` |
+  | Parked | `dormant`: in code this setup doesn't use (the Runner, other adapters, plugins) |
 
 ## Tests
 
@@ -97,7 +119,7 @@ The suite runs in tiers through `scripts/test.mjs`. Only the **core** tier gates
     runs it.
   - **A test problem** (timing, load, a leak, drift): move the file to opt-in with a one-line reason,
     or delete it. Don't investigate it unless it covers code you're changing.
-  - **No bug-list entry** for test-only problems in extended or opt-in.
+  - **No bug task** for test-only problems in extended or opt-in.
   - `deploy.sh` warns when the latest nightly run is red, but deploys anyway (it reads the last
     nightly run on GitHub, which is old while Actions is off).
 - **Core stays deterministic:** a core flake gets fixed the same day or moves to extended, and a file
@@ -127,7 +149,7 @@ The suite runs in tiers through `scripts/test.mjs`. Only the **core** tier gates
 | [fork/repo-map.md](fork/repo-map.md) | The whole repo, labelled ours / shared core / dormant: where features live, where dormant code is wired in, which tests cover what. |
 | [fork/claude-local-run.md](fork/claude-local-run.md) | One `claude_local` run from wake to finish (CLI and ACP engines), with file references and the change points for hard-fork steps 4 and 5. |
 | [FORK-PATCHES.md](FORK-PATCHES.md) | Retired: since the deployment builds from source there are no patches; history in git. |
-| [fork/upstream-fixes.md](fork/upstream-fixes.md) | The fork's bug list: what's wrong, where, and the likely fix. |
+| [fork/upstream-fixes.md](fork/upstream-fixes.md) | **Frozen 2026-12-01.** The fork's bug list until then (bugs 1–121): what's wrong, where, the likely fix. Open entries link their Paperclip tasks. |
 | [fork/test-suite-audit.md](fork/test-suite-audit.md) | Step 3a: what the full test suite cost (~6 h serial), where the time went, and the fixes to try. Results in [fork/step-3a-plan.md](fork/step-3a-plan.md). |
 | [.claude/skills/upstream-watch/SKILL.md](.claude/skills/upstream-watch/SKILL.md) | The weekly upstream review: list what's new, triage, cherry-pick what you choose. Ledger in [fork/upstream-watch.md](fork/upstream-watch.md); older sync reports in `fork/sync-reports/`. |
 | [.claude/skills/pm/SKILL.md](.claude/skills/pm/SKILL.md) | Project-manager mode (`/pm`): plan and review, delegate building to 3–5 agents, propose each one first. |
