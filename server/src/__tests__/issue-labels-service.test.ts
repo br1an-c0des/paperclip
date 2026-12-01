@@ -85,4 +85,21 @@ describeEmbeddedPostgres("issueService labels: a taken name", () => {
     const error = await caught(svc.updateLabel(other.id, { name: " bug" }));
     expect(error).toMatchObject({ status: 409, details: { code: "label_name_taken" } });
   });
+
+  it("two renames racing onto one name give one rename and one 409", async () => {
+    const companyId = await seedCompany();
+    const first = await svc.createLabel(companyId, { name: "first", color: "#111111" });
+    const second = await svc.createLabel(companyId, { name: "second", color: "#222222" });
+    const results = await Promise.allSettled([
+      svc.updateLabel(first.id, { name: "same" }),
+      svc.updateLabel(second.id, { name: "same" }),
+    ]);
+    expect(results.filter(result => result.status === "fulfilled")).toHaveLength(1);
+    const rejected = results.filter((result): result is PromiseRejectedResult => result.status === "rejected");
+    expect(rejected).toHaveLength(1);
+    expect(rejected[0]!.reason).toMatchObject({ status: 409, details: { code: "label_name_taken" } });
+    const names = (await db.select().from(labels).where(eq(labels.companyId, companyId))).map(row => row.name).sort();
+    expect(names).toHaveLength(2);
+    expect(names).toContain("same");
+  });
 });
