@@ -608,12 +608,34 @@ export function removeRunRoot(runRoot) {
 }
 
 let invocation = 0;
+/**
+ * The environment without what an agent run adds for its own tools, so tests in a run see what
+ * they'd see on the desktop (bug 114): the run's `git` wrapper directory on PATH (the managed
+ * GitHub launcher, `paperclip-github-runtime/<run>`), its `GIT_*` and `PAPERCLIP_GITHUB_*`
+ * settings, and the Claude and Codex config homes it points at.
+ */
+export function withoutRunEnv(env) {
+  const out = { ...env };
+  const launcherDir = out.PAPERCLIP_GITHUB_LAUNCHER_DIR;
+  for (const name of Object.keys(out)) {
+    if (name === "CODEX_HOME" || name === "CLAUDE_CONFIG_DIR" || name.startsWith("GIT_") || name.startsWith("PAPERCLIP_GITHUB_")) {
+      delete out[name];
+    }
+  }
+  if (out.PATH) {
+    out.PATH = out.PATH.split(path.delimiter)
+      .filter((dir) => dir !== launcherDir && !/[\\/]paperclip-github-runtime[\\/]/.test(dir))
+      .join(path.delimiter);
+  }
+  return out;
+}
+
 function phaseEnv(runRoot) {
   invocation += 1;
   const home = path.join(runRoot, `h${invocation}`);
   mkdirSync(home, { recursive: true });
   const env = {
-    ...process.env,
+    ...withoutRunEnv(process.env),
     NODE_ENV: "test",
     PAPERCLIP_TEST_HOST_HOME: process.env.PAPERCLIP_TEST_HOST_HOME
       ?? (process.env.PAPERCLIP_HOME?.trim() || path.join(os.homedir(), ".paperclip")),
