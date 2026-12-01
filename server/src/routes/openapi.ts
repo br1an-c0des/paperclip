@@ -6198,11 +6198,12 @@ registry.registerPath({
   path: "/api/approvals/{id}/approve",
   tags: ["approvals"],
   summary: "Approve an approval",
+  description: "A budget_override_required approval can't be decided here: it returns 409 with code budget_override_decided_by_incident, and the board resolves its budget incident instead (POST /api/companies/{companyId}/budget-incidents/{incidentId}/resolve), which settles the approval too.",
   request: {
     params: z.object({ id: z.string() }),
     body: jsonBody(resolveApprovalSchema),
   },
-  responses: { 200: r.ok(), 400: r.badRequest, 401: r.unauthorized },
+  responses: { 200: r.ok(), 400: r.badRequest, 401: r.unauthorized, 409: r.conflict },
 });
 
 registry.registerPath({
@@ -6210,11 +6211,12 @@ registry.registerPath({
   path: "/api/approvals/{id}/reject",
   tags: ["approvals"],
   summary: "Reject an approval",
+  description: "A budget_override_required approval can't be decided here: it returns 409 with code budget_override_decided_by_incident, and the board resolves its budget incident instead (POST /api/companies/{companyId}/budget-incidents/{incidentId}/resolve), which settles the approval too.",
   request: {
     params: z.object({ id: z.string() }),
     body: jsonBody(resolveApprovalSchema),
   },
-  responses: { 200: r.ok(), 400: r.badRequest, 401: r.unauthorized },
+  responses: { 200: r.ok(), 400: r.badRequest, 401: r.unauthorized, 409: r.conflict },
 });
 
 registry.registerPath({
