@@ -155,14 +155,14 @@ Open bugs are also tasks in the paperclip fork project, labelled `bug`, each tit
 | 111 | [An agent handing its own task to another agent cancels its own run mid-request](#111-an-agent-handing-its-own-task-to-another-agent-cancels-its-own-run-mid-request) | fixed (`feee453263`, deployed 2026-11-29) | `fix/agent-review-handoff` | | 2026-11-29 | | 2026-11-29 |
 | 112 | [The agent page labels an unset engine "Default (ACP)"; runs use the CLI](#112-the-agent-page-labels-an-unset-engine-default-acp-runs-use-the-cli) | fixed (`feee453263`, deployed 2026-11-29) | `fix/engine-default` | | 2026-11-29 | | 2026-11-29 |
 | 113 | [An engine change is refused while the agent's connection needs reconnecting](#113-an-engine-change-is-refused-while-the-agents-connection-needs-reconnecting) | fixed (`feee453263`, deployed 2026-11-29) | `fix/engine-default` | | 2026-11-29 | | 2026-11-29 |
-| 114 | [Core tests fail inside an agent run on server1](#114-core-tests-fail-inside-an-agent-run-on-server1) | fixed (`05221e1803`, deployed; the 8 core files `ccc43cd419`, not deployed) | `agent-run-checks`, `agent-run-env` | | 2026-11-29 | | |
+| 114 | [Core tests fail inside an agent run on server1](#114-core-tests-fail-inside-an-agent-run-on-server1) | fixed (`05221e1803`, deployed; the 8 core files `ccc43cd419`, deployed; checked in an agent run 2026-12-01, [BRA-149](/BRA/issues/BRA-149)) | `agent-run-checks`, `agent-run-env` | | 2026-11-29 | | |
 | 115 | [Opening a task in ui-new doesn't mark it read](#115-opening-a-task-in-ui-new-doesnt-mark-it-read) | fixed (`e0cd29de5`) | `BRA-48-recent-tasks-the-read-dot-doesn-t-behave-as-expected` | | 2026-11-29 | | 2026-11-29 |
 | 116 | [A comment toast has no snippet in authenticated mode](#116-a-comment-toast-has-no-snippet-in-authenticated-mode) | candidate | | | 2026-11-29 | | |
 | 117 | [Adding a skill source copies the whole repository into every skill](#117-adding-a-skill-source-copies-the-whole-repository-into-every-skill) | fixed (`c6e3328e58`, not deployed) | `skills-scan-mode` | | 2026-11-29 | | 2026-11-29 |
 | 118 | [The catalog install dialog switches to its reinstall state mid-install](#118-the-catalog-install-dialog-switches-to-its-reinstall-state-mid-install) | candidate | | | 2026-11-30 | | |
 | 119 | [The skill audit reports Paperclip app links as broken links](#119-the-skill-audit-reports-paperclip-app-links-as-broken-links) | candidate | | | 2026-11-30 | | |
 | 120 | [Installing a Paperclip catalog skill toasts audit warnings that read as a failure](#120-installing-a-paperclip-catalog-skill-toasts-audit-warnings-that-read-as-a-failure) | candidate | | | 2026-11-30 | | |
-| 121 | [E2E can't find Playwright's browser in an agent run with its own home folder](#121-e2e-cant-find-playwrights-browser-in-an-agent-run-with-its-own-home-folder) | fixed (`ccc43cd419`, not deployed) | `agent-run-env` | | 2026-12-01 | | |
+| 121 | [E2E can't find Playwright's browser in an agent run with its own home folder](#121-e2e-cant-find-playwrights-browser-in-an-agent-run-with-its-own-home-folder) | open: `ccc43cd419` (deployed) sets the variable in the image, but sealed runs don't inherit it ([BRA-149](/BRA/issues/BRA-149)) | `agent-run-env` | | 2026-12-01 | | |
 
 Entries 34–39 were the build plan's stage 2a list until Nov 16, 2026 (2a-1 to 2a-6). Its 2a-7, the
 plugin SDK link on Windows, is entry 4.
@@ -2240,4 +2240,13 @@ in `$HOME/.cache/ms-playwright`, finds nothing, and every e2e test fails at laun
   `ENV PLAYWRIGHT_BROWSERS_PATH=/paperclip/.cache/ms-playwright` after the `install-deps` layer.
   Checked in a trixie container: with the variable set and `HOME` pointed at an empty folder,
   Chromium launches. Takes effect at the next deploy.
+- **Still failing after the deploy (2026-12-01, [BRA-149](/BRA/issues/BRA-149)):** the server
+  process has the variable, but an agent run doesn't, and e2e fails 55/55 at browser launch as
+  before. The note above was wrong: a sealed `claude_local` run doesn't inherit the container's
+  environment, only the host keys in `SEALED_HOST_ENV_KEYS`
+  (`packages/adapters/claude-local/src/server/sealed-env.ts`), and `PLAYWRIGHT_BROWSERS_PATH`
+  isn't one of them. The `ENV` line is still right for anything else in the container.
+- **Likely fix:** add `PLAYWRIGHT_BROWSERS_PATH` to `SEALED_HOST_ENV_KEYS` (a path, not a
+  credential), with a line in `sealed-env.test.ts`. The other way, with no code change, is to put the
+  variable in each agent's own environment (agent config `env`). Not started.
 
