@@ -155,13 +155,14 @@ Open bugs are also tasks in the paperclip fork project, labelled `bug`, each tit
 | 111 | [An agent handing its own task to another agent cancels its own run mid-request](#111-an-agent-handing-its-own-task-to-another-agent-cancels-its-own-run-mid-request) | fixed (`feee453263`, deployed 2026-11-29) | `fix/agent-review-handoff` | | 2026-11-29 | | 2026-11-29 |
 | 112 | [The agent page labels an unset engine "Default (ACP)"; runs use the CLI](#112-the-agent-page-labels-an-unset-engine-default-acp-runs-use-the-cli) | fixed (`feee453263`, deployed 2026-11-29) | `fix/engine-default` | | 2026-11-29 | | 2026-11-29 |
 | 113 | [An engine change is refused while the agent's connection needs reconnecting](#113-an-engine-change-is-refused-while-the-agents-connection-needs-reconnecting) | fixed (`feee453263`, deployed 2026-11-29) | `fix/engine-default` | | 2026-11-29 | | 2026-11-29 |
-| 114 | [Core tests fail inside an agent run on server1](#114-core-tests-fail-inside-an-agent-run-on-server1) | partly fixed (`05221e1803`, not deployed): e2e, cargo, `test:quick`; the 8 core files open | `agent-run-checks` | | 2026-11-29 | | |
+| 114 | [Core tests fail inside an agent run on server1](#114-core-tests-fail-inside-an-agent-run-on-server1) | partly fixed (`05221e1803`, deployed): e2e libraries, cargo, `test:quick`; the 8 core files open, causes found ([BRA-149](/BRA/issues/BRA-149)) | `agent-run-checks` | | 2026-11-29 | | |
 | 115 | [Opening a task in ui-new doesn't mark it read](#115-opening-a-task-in-ui-new-doesnt-mark-it-read) | fixed (`e0cd29de5`) | `BRA-48-recent-tasks-the-read-dot-doesn-t-behave-as-expected` | | 2026-11-29 | | 2026-11-29 |
 | 116 | [A comment toast has no snippet in authenticated mode](#116-a-comment-toast-has-no-snippet-in-authenticated-mode) | candidate | | | 2026-11-29 | | |
 | 117 | [Adding a skill source copies the whole repository into every skill](#117-adding-a-skill-source-copies-the-whole-repository-into-every-skill) | fixed (`c6e3328e58`, not deployed) | `skills-scan-mode` | | 2026-11-29 | | 2026-11-29 |
 | 118 | [The catalog install dialog switches to its reinstall state mid-install](#118-the-catalog-install-dialog-switches-to-its-reinstall-state-mid-install) | candidate | | | 2026-11-30 | | |
 | 119 | [The skill audit reports Paperclip app links as broken links](#119-the-skill-audit-reports-paperclip-app-links-as-broken-links) | candidate | | | 2026-11-30 | | |
 | 120 | [Installing a Paperclip catalog skill toasts audit warnings that read as a failure](#120-installing-a-paperclip-catalog-skill-toasts-audit-warnings-that-read-as-a-failure) | candidate | | | 2026-11-30 | | |
+| 121 | [E2E can't find Playwright's browser in an agent run with its own home folder](#121-e2e-cant-find-playwrights-browser-in-an-agent-run-with-its-own-home-folder) | candidate | | | 2026-12-01 | | |
 
 Entries 34–39 were the build plan's stage 2a list until Nov 16, 2026 (2a-1 to 2a-6). Its 2a-7, the
 plugin SDK link on Windows, is entry 4.
@@ -2084,6 +2085,35 @@ Fixed in `05221e1803` (branch `agent-run-checks`):
 Still open: the eight core files above, and a parallel workspace typecheck that the OOM killer
 stopped once with about 1 GB free (it passed one package at a time).
 
+Checked on 2026-12-01 in an agent run on the deployed image ([BRA-149](/BRA/issues/BRA-149)). The
+fixes above hold: Chromium's libraries all resolve (`ldd` finds none missing), e2e passes 55/55,
+two runs at once each get their own port, a runner killed with `kill -9` takes `serve.mjs` with it
+within 3 s, `typecheck:rust` skips with its warning, and a parallel workspace typecheck passed with
+12 GB free (the OOM didn't come back). E2E needs `PLAYWRIGHT_BROWSERS_PATH` in such a run, though:
+bug 121.
+
+The eight core files still fail (24 tests). Each has a cause in the run's environment, not in the
+container's files:
+
+- **The managed `git` wrapper first on `PATH`** (`/tmp/paperclip-github-runtime/<run>/git`): the
+  three adapter-utils files and `sealed-run-github` spawn `git` and get the wrapper. With that one
+  directory taken off `PATH`, all four pass (73 and 22 tests).
+- **`CODEX_HOME`** set by the run: `heartbeat-claude-run-context` (6 tests, its fake run fails with
+  "no Codex credentials available for managed home …") and `adapter-cost-failure-paths` (1).
+- **`CLAUDE_CONFIG_DIR`** set by the run: `claude-local-execute` (1, "expected [] to include
+  'settings.json'"). With both variables unset, those three files pass (78 tests).
+- **No `ps` in the image** (Debian without `procps`): `issue-confirm-run-stopped-routes` (1).
+  `noLocalRunnerProcessForRun` (`server/src/services/native-runtime/native-session-executor.ts`)
+  runs `ps`, and when it can't, answers "a runner is still running", so the route returns 409. That
+  path is the dormant Runner's, so in production it only matters if the Runner wakes up.
+
+The earlier `env -i` check kept `PATH`, which is why it didn't clear these.
+
+- **Likely fix:** have `scripts/test.mjs` start the test processes without the run's harness
+  variables (`CODEX_HOME`, `CLAUDE_CONFIG_DIR`, the `PAPERCLIP_GITHUB_*` and `GIT_*` run variables)
+  and with the launcher directory taken off `PATH`, so tests see what they'd see on the desktop.
+  For `ps`, either add `procps` to the image or have that test skip without `ps`. Not started.
+
 ### 115. Opening a task in ui-new doesn't mark it read
 
 Found 2026-11-29 ([BRA-48](/BRA/issues/BRA-48)): the unread dot on the nav's Recent tasks never
@@ -2181,3 +2211,21 @@ read like an error.
 - **Likely fix:** for a catalog install, drop the warning toast and leave the findings to the
   skill's page; keep it for imports from outside sources. At the least, fold it into the success
   toast. Decide which before building. Not started.
+
+### 121. E2E can't find Playwright's browser in an agent run with its own home folder
+
+Found 2026-12-01 ([BRA-149](/BRA/issues/BRA-149)), checking bug 114's fixes. An agent run on an AI
+connection gets a throwaway `HOME` (`/tmp/paperclip-ai-<company>-<grant>-…`, made in
+`server/src/services/ai-connection-runtime.ts` around line 436). Playwright looks for its browser
+in `$HOME/.cache/ms-playwright`, finds nothing, and every e2e test fails at launch with
+"Executable doesn't exist". The browser is downloaded, at `/paperclip/.cache/ms-playwright` (the
+`node` user's real home, a volume). BRA-99's run had `HOME=/paperclip`, so it didn't hit this.
+
+- **Problem:** `corepack pnpm --filter @paperclipai/ui-new test:e2e` still fails in these agent runs,
+  now that Chromium's libraries are in the image. With
+  `PLAYWRIGHT_BROWSERS_PATH=/paperclip/.cache/ms-playwright` it passes 55/55.
+- **Likely fix:** set `ENV PLAYWRIGHT_BROWSERS_PATH=/paperclip/.cache/ms-playwright` in the root
+  `Dockerfile` next to the `install-deps` layer (runs inherit the container's environment; only
+  `HOME` and `XDG_*` are replaced). Until then, set the variable by hand in a run. The same
+  throwaway `HOME` may hide other per-user caches from runs. Not started.
+
