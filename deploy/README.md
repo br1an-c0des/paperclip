@@ -73,8 +73,11 @@ Measured on the dev machine (16 cores, Docker Desktop on WSL):
   only with the lockfile), but each deploy leaves the previous `paperclip-core:*` tag behind, and
   the build cache grows too.
 
-To prune old core images, keep the one in use and the one `paperclip-fork:previous` (the rollback
-image) was built from, and remove the rest:
+`deploy.sh` cleans up after every verified deploy (step 9 of [What a deploy does](#what-a-deploy-does)):
+it removes every `paperclip-core` tag except the deployed commit's and the one
+`paperclip-fork:previous` (the rollback image) was built from, then runs
+`docker builder prune -f --filter until=168h`. A deploy that fails its checks prunes nothing, and
+`DEPLOY_PRUNE=0` turns it off. To do the same by hand:
 
 ```bash
 docker images 'paperclip-core' --format '{{.Repository}}:{{.Tag}}'   # list them
@@ -290,12 +293,17 @@ deploy that stops before then leaves it as it was.
    pretty output) and prints a summary: commit, migrations, backup, rehearsal, health and the
    error lines it found. A health or commit failure exits non-zero, with the last lines of the
    server log and the way back. Error lines on their own are reported, not fatal.
+9. **Prune.** Only after the check passes, and unless `DEPLOY_PRUNE=0`: removes the
+   `paperclip-core` tags other than the deployed commit's and `paperclip-fork:previous`'s (the
+   next deploy may rebuild the rollback image from it), then build cache older than
+   `DEPLOY_PRUNE_CACHE_HOURS` (168). Without this the build cache grows by several GB a deploy
+   (it had reached 136 GB on 2026-11-30). A prune failure only warns.
 
 ### Flags and settings
 
 | Flag | What it does |
 | --- | --- |
-| `--dry-run` | Reports each stage (CI state, build or reuse, migrations, the backup path and free space, the rehearsal, the image it would keep as previous or why there's none, the health URL) and exits 0. Changes nothing, and runs only read-only `docker` and `gh` queries; doesn't need `deploy/.env`. |
+| `--dry-run` | Reports each stage (CI state, build or reuse, migrations, the backup path and free space, the rehearsal, the image it would keep as previous or why there's none, the health URL, the tags it would prune) and exits 0. Changes nothing, and runs only read-only `docker` and `gh` queries; doesn't need `deploy/.env`. |
 | `--rebuild` | Builds the core image even if one exists for this commit. |
 | `--wait-ci` | If HEAD's CI run hasn't finished (or hasn't appeared yet), waits for it, polling every 30 s for up to `DEPLOY_CI_TIMEOUT` (3600 s), and deploys if it passes. |
 | `--skip-ci` | Deploys without a passing CI run, after a loud warning that says what the CI state was. |
@@ -311,6 +319,8 @@ deploy that stops before then leaves it as it was.
 | `DEPLOY_BACKUP_MIN_FREE_MB` | 1024: free space to leave on the backup disk beyond the database's size. |
 | `DEPLOY_HEALTH_TIMEOUT` | 300: seconds to wait for `/api/health` after the restart. |
 | `DEPLOY_CI_TIMEOUT` | 3600: seconds `--wait-ci` waits. |
+| `DEPLOY_PRUNE` | 1: prune old `paperclip-core` tags and build cache after a verified deploy; 0 skips it. |
+| `DEPLOY_PRUNE_CACHE_HOURS` | 168: build cache older than this many hours is pruned. |
 
 ### The CI gate
 

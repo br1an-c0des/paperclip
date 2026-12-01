@@ -153,7 +153,7 @@ running_image_gone() {
 }
 # Nothing that changes anything: builds, tags, compose build/up/exec, runs.
 expect_read_only() {
-  expect_no_call '^docker (build|tag|rmi|run|exec|rm|network)( |$)'
+  expect_no_call '^docker (build|builder|tag|rmi|run|exec|rm|network)( |$)'
   expect_no_call '^docker compose (build|up|exec|down|stop|restart)'
   expect_no_file "$site/backups"
 }
@@ -167,7 +167,8 @@ if selected "usage"; then
   run -- --help
   expect_exit 0
   for flag in --dry-run --rebuild --wait-ci --skip-ci --backed-up --skip-rehearsal --rollback --force \
-      DEPLOY_BACKUP_DIR DEPLOY_BACKUP_KEEP DEPLOY_HEALTH_TIMEOUT DEPLOY_CI_TIMEOUT; do
+      DEPLOY_BACKUP_DIR DEPLOY_BACKUP_KEEP DEPLOY_HEALTH_TIMEOUT DEPLOY_CI_TIMEOUT \
+      DEPLOY_PRUNE DEPLOY_PRUNE_CACHE_HOURS; do
     expect_out "$flag"
   done
   expect_no_out "set -euo"
@@ -177,6 +178,11 @@ if selected "usage"; then
   expect_exit 2
   expect_out "--force only applies to --rollback"
   run DEPLOY_BACKUP_KEEP=ten -- --dry-run
+  expect_exit 2
+  run DEPLOY_PRUNE=yes -- --dry-run
+  expect_exit 2
+  expect_out "DEPLOY_PRUNE must be 0 or 1"
+  run DEPLOY_PRUNE_CACHE_HOURS=week -- --dry-run
   expect_exit 2
   end
 fi
@@ -389,7 +395,7 @@ if selected "deploy no migrations"; then
   run --
   expect_exit 0
   expect_out "(already built; pass --rebuild"
-  expect_no_call "^docker build"
+  expect_no_call "^docker build( |$)"
   run -- --rebuild
   expect_call "^docker build"
   end
@@ -844,6 +850,73 @@ if selected "rollback"; then
   run STUB_HEALTH=down -- --rollback
   expect_exit 1
   expect_out "the rolled-back server didn't come up healthy"
+  end
+fi
+
+if selected "prune"; then
+  begin "prune, dry-run: lists the core tags it would remove, keeps current and previous, changes nothing"
+  fresh "$commit_b"
+  seed_image "paperclip-core:$commit_a" "sha256:core-$commit_a" "$commit_a"
+  seed_image "paperclip-core:$commit_b" "sha256:core-$commit_b" "$commit_b"
+  seed_image "paperclip-core:$commit_c" "sha256:core-$commit_c" "$commit_c"
+  seed_image "paperclip-core:oldold" "sha256:core-oldold" "oldold"
+  run -- --dry-run
+  expect_exit 0
+  expect_out "would remove 2 old paperclip-core tag(s)"
+  expect_out "paperclip-core:$commit_a"
+  expect_out "paperclip-core:oldold"
+  expect_no_out "              paperclip-core:$commit_b"
+  expect_no_out "              paperclip-core:$commit_c"
+  expect_out "build cache older than 168h"
+  expect_read_only
+  run DEPLOY_PRUNE=0 -- --dry-run
+  expect_out "Prune:      skipped (DEPLOY_PRUNE=0)"
+  end
+
+  begin "prune, verified deploy: removes old core tags, keeps the deployed and previous ones, prunes the cache"
+  fresh "$commit_b"
+  seed_image "paperclip-core:$commit_a" "sha256:core-$commit_a" "$commit_a"
+  seed_image "paperclip-core:$commit_b" "sha256:core-$commit_b" "$commit_b"
+  seed_image "paperclip-core:oldold" "sha256:core-oldold" "oldold"
+  run DEPLOY_PRUNE_CACHE_HOURS=24 --
+  expect_exit 0
+  expect_out "Prune:      removed 2 old paperclip-core tag(s)"
+  expect_out "build cache older than 24h: 1.5GB reclaimed"
+  [ -z "$(tag_of "paperclip-core:$commit_a")" ] || fail "paperclip-core:$commit_a should be gone"
+  [ -z "$(tag_of "paperclip-core:oldold")" ] || fail "paperclip-core:oldold should be gone"
+  [ -n "$(tag_of "paperclip-core:$commit_b")" ] || fail "the previous image's core tag should stay"
+  [ -n "$(tag_of "paperclip-core:$commit_c")" ] || fail "the deployed core tag should stay"
+  [ -n "$(tag_of paperclip-fork:previous)" ] || fail "paperclip-fork:previous should stay"
+  expect_call "^docker builder prune -f --filter until=24h$"
+  expect_order "^docker compose up" "^docker rmi paperclip-core:" "^docker builder prune"
+  end
+
+  begin "prune, deploy that doesn't verify: nothing pruned"
+  fresh "$commit_b"
+  seed_image "paperclip-core:oldold" "sha256:core-oldold" "oldold"
+  run STUB_HEALTH=down --
+  expect_exit 1
+  expect_no_call "^docker builder"
+  expect_no_call "^docker rmi paperclip-core:"
+  [ -n "$(tag_of paperclip-core:oldold)" ] || fail "paperclip-core:oldold should stay"
+  end
+
+  begin "prune, DEPLOY_PRUNE=0: nothing pruned"
+  fresh "$commit_b"
+  seed_image "paperclip-core:oldold" "sha256:core-oldold" "oldold"
+  run DEPLOY_PRUNE=0 --
+  expect_exit 0
+  expect_out "Prune:      skipped (DEPLOY_PRUNE=0)"
+  expect_no_call "^docker builder"
+  [ -n "$(tag_of paperclip-core:oldold)" ] || fail "paperclip-core:oldold should stay"
+  end
+
+  begin "prune, builder prune fails: warns, the deploy still succeeds"
+  fresh "$commit_b"
+  run STUB_BUILDER_PRUNE=fail --
+  expect_exit 0
+  expect_out "Warning:    docker builder prune failed"
+  expect_state "status=ok"
   end
 fi
 

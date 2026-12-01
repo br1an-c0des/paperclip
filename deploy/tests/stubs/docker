@@ -14,7 +14,8 @@
 # Behaviour switches (environment): STUB_DB_RUNNING=0, STUB_DUMP=empty|fail,
 # STUB_RESTORE_LIST=fail|empty, STUB_REHEARSAL_RESTORE=fail, STUB_MIGRATE=fail,
 # STUB_UP=fail, STUB_COMPOSE_BUILD=fail, STUB_FORK_REBUILD=fail (a docker build
-# of deploy/Dockerfile), STUB_LOGS (extra server log lines), STUB_DB_BYTES.
+# of deploy/Dockerfile), STUB_LOGS (extra server log lines), STUB_DB_BYTES,
+# STUB_BUILDER_PRUNE=fail.
 set -euo pipefail
 state=${STUB_STATE:?}
 mkdir -p "$state/images" "$state/commits" "$state/containers" "$state/networks"
@@ -43,6 +44,19 @@ case "$1" in
       *Config.Env*) echo "NODE_ENV=production"; echo "PAPERCLIP_BUILD_COMMIT=$(cat "$state/commits/$(key "$id")")" ;;
       *.Id*) echo "$id" ;;
     esac
+    ;;
+  images)
+    # docker images paperclip-core --format ...: its tags, repo:tag per line.
+    for f in "$state"/images/paperclip-core_*; do
+      [ -e "$f" ] || continue
+      f=$(basename "$f")
+      echo "paperclip-core:${f#paperclip-core_}"
+    done
+    ;;
+  builder)
+    [ "$2" = prune ] || exit 1
+    [ "${STUB_BUILDER_PRUNE:-}" = fail ] && { echo "stub: builder prune failed" >&2; exit 1; }
+    printf 'ID\tRECLAIMABLE\tSIZE\tLAST ACCESSED\nTotal:\t1.5GB\n'
     ;;
   ps)
     service=""

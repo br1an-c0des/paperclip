@@ -25,6 +25,9 @@
 #   DEPLOY_BACKUP_MIN_FREE_MB  free space to leave beyond the database's size (default 1024)
 #   DEPLOY_HEALTH_TIMEOUT      seconds to wait for /api/health after the restart (default 300)
 #   DEPLOY_CI_TIMEOUT          seconds --wait-ci waits for the CI run (default 3600)
+#   DEPLOY_PRUNE               1 (default): after a verified deploy, remove old
+#                              paperclip-core tags and old build cache; 0: don't
+#   DEPLOY_PRUNE_CACHE_HOURS   build cache older than this is pruned (default 168)
 #
 # Two images:
 #   paperclip-core:<commit>  the repo's root Dockerfile, target `production`
@@ -82,6 +85,8 @@ backup_keep=${DEPLOY_BACKUP_KEEP:-10}
 min_free_mb=${DEPLOY_BACKUP_MIN_FREE_MB:-1024}
 health_timeout=${DEPLOY_HEALTH_TIMEOUT:-300}
 ci_timeout=${DEPLOY_CI_TIMEOUT:-3600}
+prune=${DEPLOY_PRUNE:-1}
+prune_cache_hours=${DEPLOY_PRUNE_CACHE_HOURS:-168}
 # Seconds between polls of CI and /api/health (the tests set it to 1).
 poll_interval=${DEPLOY_POLL_INTERVAL:-5}
 ci_poll_interval=${DEPLOY_CI_POLL_INTERVAL:-30}
@@ -93,11 +98,16 @@ state_file=$backup_dir/last-deploy.env
 auto_manifest=$backup_dir/.automatic-dumps
 auto_dump_pattern='^paperclip-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{4}\.dump$'
 
-for setting in backup_keep min_free_mb health_timeout ci_timeout poll_interval ci_poll_interval; do
+for setting in backup_keep min_free_mb health_timeout ci_timeout poll_interval ci_poll_interval \
+    prune_cache_hours; do
   case "${!setting}" in
     ''|*[!0-9]*) echo "deploy.sh: $setting must be a whole number, got '${!setting}'." >&2; exit 2 ;;
   esac
 done
+case "$prune" in
+  0|1) ;;
+  *) echo "deploy.sh: DEPLOY_PRUNE must be 0 or 1, got '$prune'." >&2; exit 2 ;;
+esac
 
 die() {
   echo "" >&2
@@ -150,6 +160,40 @@ drop_tag() {
   [ -n "$(image_id "$1")" ] || return 0
   docker rmi "$1" >/dev/null \
     || echo "Warning:    couldn't remove the tag $1 (docker rmi $1)." >&2
+}
+
+# The paperclip-core tags other than paperclip-core:<$1> and
+# paperclip-core:<$2> (either may be empty), one per line. Those two are the
+# core images of the deployed commit and of paperclip-fork:previous: the next
+# deploy rebuilds a lost rollback image from its core image ("rebuild" below).
+stale_core_tags() {
+  docker images paperclip-core --format '{{.Repository}}:{{.Tag}}' 2>/dev/null \
+    | grep -vxF -e 'paperclip-core:<none>' -e "paperclip-core:${1:-<none>}" -e "paperclip-core:${2:-<none>}" \
+    || true
+}
+
+# Frees the disk every build fills: removes stale paperclip-core tags (their
+# layers stay while a kept image shares them) and build cache older than
+# DEPLOY_PRUNE_CACHE_HOURS. Run only after a verified deploy, so nothing a
+# rollback could need goes. Failures warn; the deploy has already succeeded.
+prune_docker() {
+  local ref removed=0 reclaimed
+  while IFS= read -r ref; do
+    [ -n "$ref" ] || continue
+    if docker rmi "$ref" >/dev/null; then
+      removed=$((removed + 1))
+    else
+      echo "Warning:    couldn't remove the tag $ref (docker rmi $ref)." >&2
+    fi
+  done < <(stale_core_tags "$1" "$(image_commit paperclip-fork:previous)")
+  echo "Prune:      removed $removed old paperclip-core tag(s)"
+  if reclaimed=$(docker builder prune -f --filter "until=${prune_cache_hours}h" 2>&1); then
+    reclaimed=$(printf '%s\n' "$reclaimed" | sed -n 's/^Total:[[:space:]]*//p' | tail -n 1)
+    echo "            build cache older than ${prune_cache_hours}h: ${reclaimed:-0B} reclaimed"
+  else
+    echo "Warning:    docker builder prune failed:" >&2
+    printf '%s\n' "$reclaimed" | sed 's/^/            /' >&2
+  fi
 }
 
 # The running container of a Compose service, by the labels Compose puts on it.
@@ -832,6 +876,16 @@ if $dry_run; then
   esac
   echo "Restart:    would run docker compose up -d --no-build, then wait up to ${health_timeout}s for"
   echo "            $(health_url) to report $commit and scan the server log for errors"
+  if [ "$prune" = 1 ]; then
+    # paperclip-fork:previous will be the image running now, unless there's none.
+    case "$previous_plan" in keep|rebuild) kept_previous=$deployed ;; *) kept_previous="" ;; esac
+    stale=$(stale_core_tags "$commit" "$kept_previous")
+    echo "Prune:      after a verified deploy, would remove $(printf '%s' "$stale" | grep -c . || true) old paperclip-core tag(s)"
+    [ -z "$stale" ] || printf '%s\n' "$stale" | sed 's/^/              /'
+    echo "            and build cache older than ${prune_cache_hours}h (DEPLOY_PRUNE=0 skips this)"
+  else
+    echo "Prune:      skipped (DEPLOY_PRUNE=0)"
+  fi
   [ -f deploy/.env ] || echo "Note:       deploy/.env is missing; a real deploy stops until it exists."
   exit 0
 fi
@@ -965,4 +1019,10 @@ if ! $verify_ok; then
     die "the deploy didn't verify. deploy/deploy.sh --rollback puts ${deployed:-the previous image} back."
   fi
   die "the deploy didn't verify, and it applied migrations, so --rollback alone won't do: restore $backup_record first (deploy/README.md, Rolling back)."
+fi
+
+if [ "$prune" = 1 ]; then
+  prune_docker "$commit"
+else
+  echo "Prune:      skipped (DEPLOY_PRUNE=0)"
 fi
