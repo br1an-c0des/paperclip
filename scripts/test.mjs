@@ -713,6 +713,19 @@ function git(args) {
   return result.stdout.split("\n").map((line) => line.trim()).filter(Boolean);
 }
 
+/**
+ * The ref test:quick compares against. The default, `main`, falls back to `origin/main` when the
+ * clone has no local `main` (an agent run's clone often doesn't), as scripts/pre-push.mjs does.
+ */
+export function quickBaseRef(ref, refExists) {
+  if (ref !== "main" || refExists("main")) return ref;
+  return refExists("origin/main") ? "origin/main" : ref;
+}
+
+function refExists(ref) {
+  return spawnSync("git", ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], { cwd: repoRoot, stdio: "ignore" }).status === 0;
+}
+
 function changedFilesSince(ref) {
   const [base] = git(["merge-base", ref, "HEAD"]);
   return [...new Set([...git(["diff", "--name-only", base]), ...git(["ls-files", "--others", "--exclude-standard"])])]
@@ -851,6 +864,7 @@ async function main() {
     checkTiers(tiers, inventory);
     let files = options.filesList ? readFilesList(options.filesList) : null;
     if (options.tier === "quick") {
+      options.changed = quickBaseRef(options.changed, refExists);
       const changed = changedFilesSince(options.changed);
       const testFiles = inventory.map((entry) => entry.file);
       const always = tiers.alwaysQuick.map((entry) => entry.file);

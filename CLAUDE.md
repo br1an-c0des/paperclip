@@ -175,9 +175,12 @@ triages them, and cherry-picks only what you choose, on a branch, after approval
 - Finished agent worktrees can be locked: `git worktree unlock <path>` before `git worktree remove`.
 - Stop a dev server by its port (`ss -ltnp | grep ':5181 '`), not `pkill -f <pattern>`, which also matches and kills the
   shell running it.
-- Playwright's Chromium (in `~/.cache/ms-playwright`) needs `libnss3`, `libnspr4` and `libasound2t64`. If
-  `ldd` on its binary reports them missing, ask the user to run `sudo apt install -y libnss3 libnspr4 libasound2t64`
-  rather than extracting them into a temporary folder, which is gone after a restart.
+- Playwright's Chromium (in `~/.cache/ms-playwright`) needs system libraries. On the desktop, if `ldd`
+  on its binary reports some missing, ask the user to run `corepack pnpm exec playwright install-deps chromium` (it asks for sudo)
+  rather than extracting them into a temporary folder, which is gone after a restart. The server1
+  image installs them (root `Dockerfile`), so agent runs have them.
+- ui-new's e2e picks a free port per run (`E2E_PORT` to choose one), so runs in two checkouts don't
+  collide.
 
 ## Dev work on server1
 

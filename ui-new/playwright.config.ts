@@ -1,7 +1,10 @@
+import { execFileSync } from "node:child_process";
 import { defineConfig, devices } from "@playwright/test";
 
 /*
- * The ui-new smoke suite (e2e/, see ui-new/README.md). Playwright starts the app on :5184 itself.
+ * The ui-new smoke suite (e2e/, see ui-new/README.md). Playwright starts the app itself
+ * (e2e/serve.mjs), on a free port picked for each run, so runs in two checkouts don't collide;
+ * E2E_PORT picks the port instead.
  *
  * - Mocked (default): every `/api` request is answered by e2e/fixtures, so no Paperclip server is
  *   needed, and the app's `/api` proxy points at a closed port so nothing can leak to one.
@@ -11,19 +14,28 @@ import { defineConfig, devices } from "@playwright/test";
  * The app is a production build served by `vite preview` (about 15 s to build, then each page loads
  * in well under a second). `E2E_DEV=1` runs against the Vite dev server instead: no build, but
  * every page load compiles modules on demand, which makes the suite several times slower.
- * `E2E_REUSE_SERVER=1` uses whatever already listens on :5184 (mind its proxy target).
+ * `E2E_REUSE_SERVER=1` uses whatever already listens on E2E_PORT, or :5184 without it (mind its
+ * proxy target).
  *
  * `@playwright/test` comes from the workspace root's devDependencies; the browser is the Chromium
  * headless shell in ~/.cache/ms-playwright.
  */
 
-const PORT = 5184;
+const REUSE = process.env.E2E_REUSE_SERVER === "1";
+// This file is read again in each worker. The first read, in the runner, settles the port and the
+// runner's process id in the environment, which the workers inherit, so they all agree.
+process.env.E2E_PORT ??= REUSE ? "5184" : freePort();
+process.env.E2E_RUNNER_PID ??= String(process.pid);
+const PORT = Number(process.env.E2E_PORT);
 const LIVE = process.env.E2E_LIVE === "1";
 const DEV = process.env.E2E_DEV === "1";
 const apiTarget = LIVE ? (process.env.PAPERCLIP_API_URL ?? "http://localhost:3100") : "http://127.0.0.1:9";
-const server = DEV
-  ? `corepack pnpm exec vite --port ${PORT} --strictPort`
-  : `corepack pnpm exec vite build --outDir e2e/.dist --emptyOutDir --logLevel error && corepack pnpm exec vite preview --outDir e2e/.dist --port ${PORT} --strictPort`;
+
+/** A port nothing listens on now. Synchronous, since the config is; a child process asks the OS. */
+function freePort(): string {
+  const script = "const s=require('node:net').createServer();s.listen(0,'127.0.0.1',()=>{process.stdout.write(String(s.address().port));s.close()})";
+  return execFileSync(process.execPath, ["-e", script], { encoding: "utf8" }).trim();
+}
 
 export default defineConfig({
   testDir: "./e2e",
@@ -62,11 +74,11 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: server,
+    command: `node e2e/serve.mjs${DEV ? " --dev" : ""}`,
     url: `http://localhost:${PORT}`,
-    reuseExistingServer: process.env.E2E_REUSE_SERVER === "1",
+    reuseExistingServer: REUSE,
     timeout: 120_000,
-    env: { PAPERCLIP_API_URL: apiTarget },
+    env: { PAPERCLIP_API_URL: apiTarget, E2E_PORT: String(PORT), E2E_RUNNER_PID: process.env.E2E_RUNNER_PID },
     stdout: "ignore",
     stderr: "pipe",
   },
