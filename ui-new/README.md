@@ -44,10 +44,11 @@ corepack pnpm --filter @paperclipai/ui-new test:e2e --ui            # Playwright
 E2E_LIVE=1 corepack pnpm --filter @paperclipai/ui-new test:e2e      # live: read-only, against :3100
 ```
 
-Playwright builds the app and serves it with `vite preview` on :5184 (`playwright.config.ts`); stop
-anything else on that port first. `E2E_DEV=1` uses the Vite dev server instead (no build, but about
-five times slower, since every page load compiles modules), and `E2E_REUSE_SERVER=1` uses whatever
-already listens on :5184. `@playwright/test` comes from the workspace root, and the browser is the
+Playwright builds the app and serves it with `vite preview` (`e2e/serve.mjs`) on a free port it picks
+for each run, so runs in two checkouts don't collide; `E2E_PORT` picks the port instead. The server
+exits when the Playwright run does, even one that was killed. `E2E_DEV=1` uses the Vite dev server
+instead (no build, but about five times slower, since every page load compiles modules), and
+`E2E_REUSE_SERVER=1` uses whatever already listens on `E2E_PORT` (default :5184). `@playwright/test` comes from the workspace root, and the browser is the
 Chromium headless shell in `~/.cache/ms-playwright`. A failure leaves a screenshot and a trace in
 `e2e/.results/` (`corepack pnpm exec playwright show-trace <trace.zip>`) and a report in `e2e/.report/`.
 

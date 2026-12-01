@@ -392,6 +392,16 @@ RUN echo "cli-tools-epoch: ${CLI_TOOLS_CACHE_EPOCH}" \
   && mkdir -p /paperclip \
   && chown node:node /paperclip
 
+# Chromium's system libraries (GLib, NSS, X11, ALSA, fonts), so an agent run in this container can
+# run ui-new's Playwright e2e suite. The browser itself is downloaded to the home folder
+# (~/.cache/ms-playwright), which is a volume; only the libraries need root, so they go here.
+# Playwright's own installer picks them for this Debian release. Keep the version at the
+# workspace's @playwright/test (pnpm-lock.yaml). Its own layer, after the CLI tools, so a bump
+# doesn't reinstall them.
+ARG PLAYWRIGHT_VERSION=1.62.1
+RUN npx --yes "playwright@${PLAYWRIGHT_VERSION}" install-deps chromium \
+  && rm -rf /var/lib/apt/lists/* /root/.npm
+
 COPY --from=tailscale-client /out/tailscale /out/tailscaled /usr/local/bin/
 COPY --from=tailscale-client /out/LICENSE /usr/local/share/licenses/tailscale/LICENSE
 RUN gosu node tailscale version && gosu node tailscaled --version

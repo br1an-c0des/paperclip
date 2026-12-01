@@ -8,7 +8,8 @@ import { expect, LIVE, test } from "./fixtures/test";
  *
  * The server must be reachable, and either local_trusted or signed in: on an authenticated server,
  * save a signed-in browser state (`corepack pnpm exec playwright codegen --save-storage=<file>
- * http://localhost:5184`) and pass it as E2E_LIVE_STORAGE_STATE=<file>. Otherwise these skip.
+ * http://localhost:5174`, ui-new's dev server) and pass it as E2E_LIVE_STORAGE_STATE=<file>.
+ * Otherwise these skip.
  */
 
 const TES_ID = process.env.E2E_LIVE_COMPANY_ID ?? "c3948f92-4af2-414f-81c4-88f1c59bf2ab";

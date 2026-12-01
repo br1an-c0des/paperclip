@@ -25,6 +25,7 @@ import {
   runPhases,
   genericNames,
   selectChangedTests,
+  quickBaseRef,
   shardCoverageProblems,
 } from "../test.mjs";
 
@@ -517,6 +518,14 @@ test("parseArgs reads tiers, workers, files, changed and passthrough args", () =
   assert.throws(() => parseArgs(["--workers", "0"]), /positive integer/);
   assert.throws(() => parseArgs(["--changed", "main"]), /only with --tier quick/);
   assert.throws(() => parseArgs(["--bogus"]), /Unknown argument/);
+});
+
+test("quickBaseRef falls back to origin/main only when there's no local main", () => {
+  const refs = (...names) => (ref) => names.includes(ref);
+  assert.equal(quickBaseRef("main", refs("main", "origin/main")), "main");
+  assert.equal(quickBaseRef("main", refs("origin/main")), "origin/main");
+  assert.equal(quickBaseRef("main", refs()), "main");
+  assert.equal(quickBaseRef("HEAD~1", refs("origin/main")), "HEAD~1");
 });
 
 test("selectChangedTests: changed tests, name matches, direct importers and small directories", () => {
