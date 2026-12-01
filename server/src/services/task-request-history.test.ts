@@ -356,9 +356,11 @@ describe.skipIf(!support.supported)("a task's request history", () => {
     const brian = await user("Brian");
     const dana = await user("Dana");
     const helper = await otherAgent(f.companyId, "Helper");
+    // Explicit times: two rows inserted back to back can share a created_at, and the read's newest-first order
+    // then falls to the random id.
     await interaction(f, { kind: "request_confirmation", status: "accepted", resolvedByUserId: brian, resolvedAt: new Date(),
-      result: { version: 1, outcome: "accepted" } as never });
-    await interaction(f, { kind: "request_confirmation", status: "cancelled" });
+      createdAt: new Date("2026-11-24T09:00:00Z"), result: { version: 1, outcome: "accepted" } as never });
+    await interaction(f, { kind: "request_confirmation", status: "cancelled", createdAt: new Date("2026-11-24T09:01:00Z") });
     await db.insert(issueComments).values([
       { companyId: f.companyId, issueId: f.issueId, authorType: "user", authorUserId: dana, body: "Hello" },
       { companyId: f.companyId, issueId: f.issueId, authorType: "agent", authorAgentId: helper, body: "Hi" },
