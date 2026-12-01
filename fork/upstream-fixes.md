@@ -159,6 +159,9 @@ Open bugs are also tasks in the paperclip fork project, labelled `bug`, each tit
 | 115 | [Opening a task in ui-new doesn't mark it read](#115-opening-a-task-in-ui-new-doesnt-mark-it-read) | fixed (`e0cd29de5`) | `BRA-48-recent-tasks-the-read-dot-doesn-t-behave-as-expected` | | 2026-11-29 | | 2026-11-29 |
 | 116 | [A comment toast has no snippet in authenticated mode](#116-a-comment-toast-has-no-snippet-in-authenticated-mode) | candidate | | | 2026-11-29 | | |
 | 117 | [Adding a skill source copies the whole repository into every skill](#117-adding-a-skill-source-copies-the-whole-repository-into-every-skill) | fixed (`c6e3328e58`, not deployed) | `skills-scan-mode` | | 2026-11-29 | | 2026-11-29 |
+| 118 | [The catalog install dialog switches to its reinstall state mid-install](#118-the-catalog-install-dialog-switches-to-its-reinstall-state-mid-install) | candidate | | | 2026-11-30 | | |
+| 119 | [The skill audit reports Paperclip app links as broken links](#119-the-skill-audit-reports-paperclip-app-links-as-broken-links) | candidate | | | 2026-11-30 | | |
+| 120 | [Installing a Paperclip catalog skill toasts audit warnings that read as a failure](#120-installing-a-paperclip-catalog-skill-toasts-audit-warnings-that-read-as-a-failure) | candidate | | | 2026-11-30 | | |
 
 Entries 34–39 were the build plan's stage 2a list until Nov 16, 2026 (2a-1 to 2a-6). Its 2a-7, the
 plugin SDK link on Windows, is entry 4.
@@ -2110,3 +2113,51 @@ extra files under `.paperclip-repository/` (evals, hooks, other tools' commands,
   API (`PATCH /companies/:id/skill-sources/:sourceId` with `packageMode: "skills"` and the same
   selection), which wrote a new version of each skill without the repository. ui-new has no
   control to change an existing source's mode.
+
+### 118. The catalog install dialog switches to its reinstall state mid-install
+
+Found 2026-11-30 on server1 ([BRA-145](/BRA/issues/BRA-145)), installing issue-triage,
+reflection-coach and status-card-query from Skills → Catalog with agents picked: the dialog
+flashed a different form before it closed.
+
+- **Problem:** `InstallDialog` (`ui-new/src/skills/SkillCatalog.tsx`) reads `props.installed`
+  live, derived from the company's skill list. The install's `company.skill_catalog_installed`
+  and each `agent.skills_synced` make `ui-new/src/lib/live-events.tsx` refetch that list while the
+  dialog is still open, turning the skill on for one agent after another. `installed` becomes
+  non-null mid-install and the dialog redraws as a reinstall: the "It's already in the library…"
+  description, a "Replace the library's copy" checkbox, and no agent list. server1's log shows the
+  list refetched after each agent sync.
+- **Likely fix:** capture `installed` when the dialog opens (in its `on(() => props.open)` effect)
+  and use that copy until it closes. Test: the skill list gains the entry mid-install, and the
+  agent list stays. Not started.
+
+### 119. The skill audit reports Paperclip app links as broken links
+
+Found 2026-11-30 on server1 ([BRA-146](/BRA/issues/BRA-146)): installing reflection-coach
+recorded `auditCodes: ["broken_internal_link", "network_reference"]` and toasted "Markdown link
+target is missing: /PAP/issues/PAP-NNN".
+
+- **Problem:** the content audit's `broken_internal_link` check (`server/src/services/company-skills.ts`,
+  near line 2677) skips only `http:`, `https:`, `mailto:` and `#` links, and resolves every other
+  link as a file in the skill's folder. Paperclip's link style is an app path (`/BRA/issues/BRA-1`),
+  which the core paperclip skill tells agents to use, so a skill with an example comment link is
+  flagged. reflection-coach has three placeholders like `[PAP-NNN](/PAP/issues/PAP-NNN)`.
+- **Likely fix:** skip links starting with `/`; only relative links can point into the skill's
+  folder. Test: a skill with `/X/issues/X-1` and a missing `references/missing.md` flags only the
+  second. Not started.
+
+### 120. Installing a Paperclip catalog skill toasts audit warnings that read as a failure
+
+Found 2026-11-30 on server1 ([BRA-147](/BRA/issues/BRA-147)), installing reflection-coach and
+status-card-query. Each install succeeded (201, every agent sync 200), but a second, amber
+"Installed with a warning" toast followed the success one, stayed up longer (8 s against 3.5 s) and
+read like an error.
+
+- **Problem:** `InstallDialog` (`ui-new/src/skills/SkillCatalog.tsx`) toasts `result.warnings[0]`,
+  the first finding of the install's content audit. For skills from Paperclip's own catalog those
+  findings are expected: status-card-query and reflection-coach contain `curl` examples
+  (`network_reference`), and reflection-coach also trips bug 119. The findings are saved on the
+  skill (`metadata.auditVerdict`, `auditCodes`), where its page can show them.
+- **Likely fix:** for a catalog install, drop the warning toast and leave the findings to the
+  skill's page; keep it for imports from outside sources. At the least, fold it into the success
+  toast. Decide which before building. Not started.
