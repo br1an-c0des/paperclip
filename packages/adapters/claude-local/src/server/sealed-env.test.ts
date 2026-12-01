@@ -15,6 +15,7 @@ describe("projectSealedHostEnvironment", () => {
     TZ: "UTC",
     HTTPS_PROXY: "http://proxy:3128",
     NODE_EXTRA_CA_CERTS: "/etc/ca.pem",
+    PLAYWRIGHT_BROWSERS_PATH: "/paperclip/.cache/ms-playwright",
     HOME: "/home/server",
     USERPROFILE: "C:\\Users\\server",
     XDG_CONFIG_HOME: "/home/server/.config",
@@ -39,6 +40,7 @@ describe("projectSealedHostEnvironment", () => {
       TZ: "UTC",
       HTTPS_PROXY: "http://proxy:3128",
       NODE_EXTRA_CA_CERTS: "/etc/ca.pem",
+      PLAYWRIGHT_BROWSERS_PATH: "/paperclip/.cache/ms-playwright",
     });
   });
 

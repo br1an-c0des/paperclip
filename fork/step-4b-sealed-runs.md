@@ -274,7 +274,8 @@ so a shared folder would have them rewrite each other's skills.
 
 - Inherit only an allowlist from the server, modelled on ACP's `ACPX_INHERITED_HOST_ENV_KEYS`
   (`packages/adapter-utils/src/acpx-engine/execute.ts:590-697`: `PATH`, locale, certificate and
-  proxy settings, and the like). Then add Paperclip's run variables (`PAPERCLIP_*`, `AGENT_HOME`,
+  proxy settings, and the like), plus `PLAYWRIGHT_BROWSERS_PATH`, which the image sets so a run's
+  temporary `HOME` still finds the browser ([bug 121](upstream-fixes.md#121-e2e-cant-find-playwrights-browser-in-an-agent-run-with-its-own-home-folder)). Then add Paperclip's run variables (`PAPERCLIP_*`, `AGENT_HOME`,
   workspace variables), the agent's `config.env` with resolved secrets, and the managed
   connection's variables.
 - Never inherited: `BETTER_AUTH_SECRET`, `PAPERCLIP_AGENT_JWT_SECRET`, `DATABASE_URL`, and anything

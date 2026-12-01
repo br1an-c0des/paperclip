@@ -14,8 +14,10 @@ export const PAPERCLIP_MCP_UNAVAILABLE = "paperclip_mcp_unavailable";
 /**
  * Host values a sealed run inherits: ACP's `ACPX_INHERITED_HOST_ENV_KEYS`
  * (`acpx-engine/execute.ts`) without `HOME`, `USERPROFILE`, `HOMEDRIVE`, `HOMEPATH` and the
- * `XDG_*` folders, which Paperclip sets itself; plus `LC_*` by pattern. No credential and no
- * Claude setting is on it: those come from Paperclip only.
+ * `XDG_*` folders, which Paperclip sets itself; plus `LC_*` by pattern; plus
+ * `PLAYWRIGHT_BROWSERS_PATH`, where the image keeps Playwright's browser, which a run's temporary
+ * `HOME` would hide (bug 121). No credential and no Claude setting is on it: those come from
+ * Paperclip only.
  */
 export const SEALED_HOST_ENV_KEYS: ReadonlySet<string> = new Set([
   "PATH",
@@ -40,6 +42,7 @@ export const SEALED_HOST_ENV_KEYS: ReadonlySet<string> = new Set([
   "HTTPS_PROXY",
   "NO_PROXY",
   "ALL_PROXY",
+  "PLAYWRIGHT_BROWSERS_PATH",
 ]);
 
 const LOCALE_KEY = /^LC_[A-Z0-9_]{1,32}$/;

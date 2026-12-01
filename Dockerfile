@@ -405,7 +405,8 @@ RUN npx --yes "playwright@${PLAYWRIGHT_VERSION}" install-deps chromium \
   && rm -rf /var/lib/apt/lists/* /root/.npm
 # Where the browser is, whatever HOME a run has: a run on an AI connection gets a throwaway HOME
 # (ai-connection-runtime.ts), where Playwright would look in vain (bug 121). /paperclip is the
-# node user's real home.
+# node user's real home. Sealed runs get it through SEALED_HOST_ENV_KEYS
+# (packages/adapters/claude-local/src/server/sealed-env.ts).
 ENV PLAYWRIGHT_BROWSERS_PATH=/paperclip/.cache/ms-playwright
 
 COPY --from=tailscale-client /out/tailscale /out/tailscaled /usr/local/bin/

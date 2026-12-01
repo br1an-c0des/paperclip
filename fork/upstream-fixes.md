@@ -162,7 +162,7 @@ Open bugs are also tasks in the paperclip fork project, labelled `bug`, each tit
 | 118 | [The catalog install dialog switches to its reinstall state mid-install](#118-the-catalog-install-dialog-switches-to-its-reinstall-state-mid-install) | candidate | | | 2026-11-30 | | |
 | 119 | [The skill audit reports Paperclip app links as broken links](#119-the-skill-audit-reports-paperclip-app-links-as-broken-links) | candidate | | | 2026-11-30 | | |
 | 120 | [Installing a Paperclip catalog skill toasts audit warnings that read as a failure](#120-installing-a-paperclip-catalog-skill-toasts-audit-warnings-that-read-as-a-failure) | candidate | | | 2026-11-30 | | |
-| 121 | [E2E can't find Playwright's browser in an agent run with its own home folder](#121-e2e-cant-find-playwrights-browser-in-an-agent-run-with-its-own-home-folder) | open: `ccc43cd419` (deployed) sets the variable in the image, but sealed runs don't inherit it ([BRA-149](/BRA/issues/BRA-149)) | `agent-run-env` | | 2026-12-01 | | |
+| 121 | [E2E can't find Playwright's browser in an agent run with its own home folder](#121-e2e-cant-find-playwrights-browser-in-an-agent-run-with-its-own-home-folder) | fixed (the image sets the variable, `ccc43cd419`, deployed; sealed runs inherit it, `SEALED_HOST_ENV_KEYS`, not deployed) | `agent-run-env` | | 2026-12-01 | | |
 
 Entries 34–39 were the build plan's stage 2a list until Nov 16, 2026 (2a-1 to 2a-6). Its 2a-7, the
 plugin SDK link on Windows, is entry 4.
@@ -2249,4 +2249,10 @@ in `$HOME/.cache/ms-playwright`, finds nothing, and every e2e test fails at laun
 - **Likely fix:** add `PLAYWRIGHT_BROWSERS_PATH` to `SEALED_HOST_ENV_KEYS` (a path, not a
   credential), with a line in `sealed-env.test.ts`. The other way, with no code change, is to put the
   variable in each agent's own environment (agent config `env`). Not started.
+- **Fix (2026-12-01):** `PLAYWRIGHT_BROWSERS_PATH` is on `SEALED_HOST_ENV_KEYS`, with a line in
+  `sealed-env.test.ts`. A detail for anyone tracing it: on Linux Playwright looks in
+  `$XDG_CACHE_HOME/ms-playwright` before `~/.cache`, and a sealed run sets `XDG_CACHE_HOME` to
+  `<temporary HOME>/cache`, so that's where it looked. The temporary `HOME` also empties other
+  per-user caches each run (corepack downloads pnpm again, for one); slower, not broken. Takes
+  effect at the next deploy; to check, run ui-new's `test:e2e` from an agent run.
 
