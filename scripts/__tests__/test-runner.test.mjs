@@ -26,6 +26,7 @@ import {
   genericNames,
   selectChangedTests,
   quickBaseRef,
+  withoutRunEnv,
   shardCoverageProblems,
 } from "../test.mjs";
 
@@ -523,6 +524,28 @@ test("parseArgs reads tiers, workers, files, changed and passthrough args", () =
   assert.throws(() => parseArgs(["--workers", "0"]), /positive integer/);
   assert.throws(() => parseArgs(["--changed", "main"]), /only with --tier quick/);
   assert.throws(() => parseArgs(["--bogus"]), /Unknown argument/);
+});
+
+test("withoutRunEnv drops an agent run's git wrapper, git settings and config homes", () => {
+  const env = withoutRunEnv({
+    PATH: ["/tmp/paperclip-github-runtime/run-1", "/opt/launchers", "/usr/local/bin", "/usr/bin"].join(path.delimiter),
+    PAPERCLIP_GITHUB_LAUNCHER_DIR: "/opt/launchers",
+    PAPERCLIP_GITHUB_BROKER_TOKEN: "secret",
+    GIT_CONFIG_GLOBAL: "/tmp/run/gitconfig",
+    GIT_ASKPASS: "/tmp/run/askpass",
+    CODEX_HOME: "/tmp/run/codex",
+    CLAUDE_CONFIG_DIR: "/tmp/run/claude",
+    HOME: "/home/someone",
+    PAPERCLIP_HOME: "/home/someone/.paperclip",
+    GITHUB_TOKEN: "kept",
+  });
+  assert.deepEqual(env, {
+    PATH: ["/usr/local/bin", "/usr/bin"].join(path.delimiter),
+    HOME: "/home/someone",
+    PAPERCLIP_HOME: "/home/someone/.paperclip",
+    GITHUB_TOKEN: "kept",
+  });
+  assert.deepEqual(withoutRunEnv({ HOME: "/h" }), { HOME: "/h" });
 });
 
 test("quickBaseRef falls back to origin/main only when there's no local main", () => {

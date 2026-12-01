@@ -397,10 +397,16 @@ RUN echo "cli-tools-epoch: ${CLI_TOOLS_CACHE_EPOCH}" \
 # (~/.cache/ms-playwright), which is a volume; only the libraries need root, so they go here.
 # Playwright's own installer picks them for this Debian release. Keep the version at the
 # workspace's @playwright/test (pnpm-lock.yaml). Its own layer, after the CLI tools, so a bump
-# doesn't reinstall them.
+# doesn't reinstall them. `procps` gives runs `ps`, which the Runner's run-stopped check reads
+# (bug 114).
 ARG PLAYWRIGHT_VERSION=1.62.1
 RUN npx --yes "playwright@${PLAYWRIGHT_VERSION}" install-deps chromium \
+  && apt-get install -y --no-install-recommends procps \
   && rm -rf /var/lib/apt/lists/* /root/.npm
+# Where the browser is, whatever HOME a run has: a run on an AI connection gets a throwaway HOME
+# (ai-connection-runtime.ts), where Playwright would look in vain (bug 121). /paperclip is the
+# node user's real home.
+ENV PLAYWRIGHT_BROWSERS_PATH=/paperclip/.cache/ms-playwright
 
 COPY --from=tailscale-client /out/tailscale /out/tailscaled /usr/local/bin/
 COPY --from=tailscale-client /out/LICENSE /usr/local/share/licenses/tailscale/LICENSE
