@@ -155,7 +155,7 @@ Open bugs are also tasks in the paperclip fork project, labelled `bug`, each tit
 | 111 | [An agent handing its own task to another agent cancels its own run mid-request](#111-an-agent-handing-its-own-task-to-another-agent-cancels-its-own-run-mid-request) | fixed (`feee453263`, deployed 2026-11-29) | `fix/agent-review-handoff` | | 2026-11-29 | | 2026-11-29 |
 | 112 | [The agent page labels an unset engine "Default (ACP)"; runs use the CLI](#112-the-agent-page-labels-an-unset-engine-default-acp-runs-use-the-cli) | fixed (`feee453263`, deployed 2026-11-29) | `fix/engine-default` | | 2026-11-29 | | 2026-11-29 |
 | 113 | [An engine change is refused while the agent's connection needs reconnecting](#113-an-engine-change-is-refused-while-the-agents-connection-needs-reconnecting) | fixed (`feee453263`, deployed 2026-11-29) | `fix/engine-default` | | 2026-11-29 | | 2026-11-29 |
-| 114 | [Core tests fail inside an agent run on server1](#114-core-tests-fail-inside-an-agent-run-on-server1) | partly fixed: e2e, cargo, `test:quick` (not deployed); the 8 core files open | `agent-run-checks` | | 2026-11-29 | | |
+| 114 | [Core tests fail inside an agent run on server1](#114-core-tests-fail-inside-an-agent-run-on-server1) | partly fixed (`05221e1803`, not deployed): e2e, cargo, `test:quick`; the 8 core files open | `agent-run-checks` | | 2026-11-29 | | |
 | 115 | [Opening a task in ui-new doesn't mark it read](#115-opening-a-task-in-ui-new-doesnt-mark-it-read) | fixed (`e0cd29de5`) | `BRA-48-recent-tasks-the-read-dot-doesn-t-behave-as-expected` | | 2026-11-29 | | 2026-11-29 |
 | 116 | [A comment toast has no snippet in authenticated mode](#116-a-comment-toast-has-no-snippet-in-authenticated-mode) | candidate | | | 2026-11-29 | | |
 | 117 | [Adding a skill source copies the whole repository into every skill](#117-adding-a-skill-source-copies-the-whole-repository-into-every-skill) | fixed (`c6e3328e58`, not deployed) | `skills-scan-mode` | | 2026-11-29 | | 2026-11-29 |
@@ -2065,7 +2065,7 @@ libraries, neither of which is in the image. She merged anyway and said so.
   documented subset of checks that works there. Not started.
 
 Grace's report on [BRA-99](/BRA/issues/BRA-99) (2026-11-30) added the rest of what gets in the way.
-Fixed on branch `agent-run-checks`:
+Fixed in `05221e1803` (branch `agent-run-checks`):
 
 - **E2E couldn't start Chromium in the container:** the headless shell was missing 21 system
   libraries (GLib, NSS, X11, ALSA), and agents can't `sudo`. The core image's production stage
