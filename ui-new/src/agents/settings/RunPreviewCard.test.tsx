@@ -34,7 +34,7 @@ const manifest: ClaudeRunPreviewManifest = {
   engine: "cli",
   configDir: "/data/agents/a1/claude",
   settingSources: ["user"],
-  credential: { kind: "managed_connection", method: "subscription", connectionId: "c1", connectionName: "Claude Max" },
+  credentialSource: { kind: "managed_connection", method: "subscription", connectionId: "c1", connectionName: "Claude Max" },
   overriddenEnv: [],
   skills: [
     { name: "paperclip", key: "paperclip", origin: "always_on", plugin: "paperclip" },
@@ -214,7 +214,7 @@ describe("What runs get", () => {
   it("warns about a blocker at the top, and shows no credential", async () => {
     api.runPreview.mockResolvedValue({
       ...noProject,
-      manifest: { ...manifest, credential: null },
+      manifest: { ...manifest, credentialSource: null },
       blockers: [{ code: "claude_credential_missing", message: "No Claude credential: connect one in AI connections." }],
     });
     mount();

@@ -12,7 +12,7 @@ const manifest: ClaudeRunPreviewManifest = {
   engine: "cli",
   configDir: "/paperclip/instances/default/agents/m7-test-builder/claude",
   settingSources: ["user"],
-  credential: { kind: "managed_connection", method: "subscription", connectionId: "conn-m7", connectionName: "M7 test Max" },
+  credentialSource: { kind: "managed_connection", method: "subscription", connectionId: "conn-m7", connectionName: "M7 test Max" },
   overriddenEnv: [],
   skills: [
     { name: "paperclip", key: "paperclip", origin: "always_on", plugin: "paperclip" },
@@ -89,7 +89,7 @@ test("the Runtime section shows what runs get, for no project and for a project"
     return {
       supported: true,
       project: { id: project.id, name: project.name, checkout: { kind: "not_cloned", repoUrl: "https://github.com/m7-test/site" } },
-      manifest: { ...manifest, credential: null, claudeMd: { enabled: false, reason: "not_cloned" }, repoSkills: { enabled: false, reason: "not_cloned" } },
+      manifest: { ...manifest, credentialSource: null, claudeMd: { enabled: false, reason: "not_cloned" }, repoSkills: { enabled: false, reason: "not_cloned" } },
       blockers: [{ code: "claude_credential_missing", message: "M7 test: no Claude credential for this agent." }],
       prompt: noTaskDraft,
     };

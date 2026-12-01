@@ -29,7 +29,7 @@ const __moduleDir = path.dirname(fileURLToPath(import.meta.url));
 export const CLAUDE_RUN_PREVIEW_RUN_ID = "preview";
 /** Stands in for the run token, which a preview never mints; only `PAPERCLIP_API_KEY`'s name is shown. */
 const PREVIEW_RUN_TOKEN = "<run token: minted at launch>";
-/** Passed through the plan when the run would have no credential; the manifest then reads null. */
+/** Passed through the plan when the run would have no credential; the manifest's `credentialSource` then reads null. */
 const NO_CREDENTIAL: ClaudeRunCredential = { kind: "agent_env", method: "subscription", connectionId: null, connectionName: null };
 
 export async function previewClaudeRun(ctx: AdapterRunPreviewContext): Promise<AdapterRunPreview> {
@@ -75,7 +75,7 @@ export async function previewClaudeRun(ctx: AdapterRunPreviewContext): Promise<A
     session: { mode: "fresh", reason: "no_saved_session" },
   });
   const { session: _session, setAside: _setAside, ...rest } = manifest;
-  const previewManifest: ClaudeRunPreviewManifest = { ...rest, credential };
+  const previewManifest: ClaudeRunPreviewManifest = { ...rest, credentialSource: credential };
   return {
     supported: true,
     manifest: previewManifest,

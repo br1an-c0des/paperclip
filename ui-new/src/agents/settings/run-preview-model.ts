@@ -9,7 +9,7 @@ import type {
   RunPromptPreviewKind,
 } from "@paperclipai/shared";
 import { promptViewFromRecord, type PromptView } from "@/runs/prompt-sections";
-import { credentialText } from "@/runs/run-manifest";
+import { credentialWords } from "@/runs/run-manifest";
 
 /*
  * "What runs get" (step 4b part 2, fork/step-4b-parts-2-3.md): the words for an agent's run
@@ -49,8 +49,8 @@ export function blockerLines(blockers: ClaudeRunPreviewBlocker[] | undefined): s
  * The credential row: as a run's, or none, when the run would have no credential (a
  * `claude_credential_missing` blocker then says so at the top).
  */
-export function credentialValue(credential: ClaudeRunPreviewManifest["credential"] | undefined): string {
-  return credential === null ? "None: runs will be refused" : credentialText(credential);
+export function credentialValue(credential: ClaudeRunPreviewManifest["credentialSource"] | undefined): string {
+  return credential === null ? "None: runs will be refused" : credentialWords(credential);
 }
 
 /** "CLI, sealed · config folder" and the folder. */

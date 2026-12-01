@@ -36,8 +36,8 @@ export function MonoValue(props: ParentProps) {
   return <span class="mono ri-wrap">{props.children}</span>;
 }
 
-export function CredentialRow(props: { credential: ClaudeRunManifest["credential"] | undefined }) {
-  return <ManifestRow label="Credential">{credentialText(props.credential)}</ManifestRow>;
+export function CredentialRow(props: { manifest: Pick<ClaudeRunManifest, "credentialSource" | "credential"> }) {
+  return <ManifestRow label="Credential">{credentialText(props.manifest)}</ManifestRow>;
 }
 
 /**

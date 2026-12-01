@@ -4181,7 +4181,7 @@ const claudeRunPreviewSchema = z.union([
       version: z.literal(1),
       engine: z.literal("cli"),
       configDir: z.string(),
-      credential: z.object({
+      credentialSource: z.object({
         kind: z.enum(["managed_connection", "agent_env"]),
         method: z.string(),
         connectionId: z.string().nullable(),

@@ -142,7 +142,7 @@ export function buildClaudeRunManifest(input: ClaudeRunManifestInput): ClaudeRun
     engine: "cli",
     configDir: input.configDir,
     settingSources: ["user"],
-    credential: { ...input.credential },
+    credentialSource: { ...input.credential },
     setAside: input.setAside.entries.length > 0
       ? { dir: input.setAside.dir, entries: [...input.setAside.entries].sort() }
       : null,

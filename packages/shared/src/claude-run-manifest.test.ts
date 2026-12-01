@@ -6,7 +6,7 @@ const minimalManifest: ClaudeRunManifest = {
   engine: "cli",
   configDir: "/agents/a1/claude-config",
   settingSources: ["user"],
-  credential: {
+  credentialSource: {
     kind: "managed_connection",
     method: "subscription",
     connectionId: "conn-1",

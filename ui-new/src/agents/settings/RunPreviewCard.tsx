@@ -158,7 +158,7 @@ export function RunPreviewCard(props: { agent: AgentDetail; dirty?: boolean }) {
               <ManifestRow label="Engine" info="The CLI engine runs claude --print with only Paperclip's settings, read from this agent's own Claude config folder.">
                 <Value value={engineValue(got())} />
               </ManifestRow>
-              <ManifestRow label="Credential">{credentialValue(got().credential)}</ManifestRow>
+              <ManifestRow label="Credential">{credentialValue(got().credentialSource)}</ManifestRow>
               <SkillsRow manifest={got()} total />
               <McpServersRow servers={got().mcpServers} />
               <AccessRow access={got().access} />

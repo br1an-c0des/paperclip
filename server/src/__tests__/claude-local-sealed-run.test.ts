@@ -5,6 +5,7 @@ import path from "node:path";
 import type { AdapterExecutionContext, AdapterInvocationMeta } from "@paperclipai/adapter-utils";
 import { isClaudeRunManifest, type ClaudeRunManifest } from "@paperclipai/shared";
 import { execute } from "@paperclipai/adapter-claude-local/server";
+import { redactEventPayload } from "../redaction.js";
 import { sealedRunInputs, SEALED_TEST_CLAUDE_TOKEN } from "./helpers/claude-local-sealed-run.js";
 
 /**
@@ -585,7 +586,7 @@ describe("sealed claude_local CLI runs: arguments, repo, prompt and manifest", (
       strictMcpConfig: true,
       builtInSkills: true,
       configDir: path.join(agentFolder(), "claude-config"),
-      credential: { kind: "agent_env", method: "subscription", connectionId: null, connectionName: null },
+      credentialSource: { kind: "agent_env", method: "subscription", connectionId: null, connectionName: null },
       access: { level: "worker", overrides: { "tasks:delete": false } },
       overriddenEnv: ["HOME"],
       setAside: null,
@@ -609,6 +610,20 @@ describe("sealed claude_local CLI runs: arguments, repo, prompt and manifest", (
     expect(metas[0]?.commandNotes?.[0]).toMatch(
       /^Sealed run: \d+ skills, 1 MCP servers, CLAUDE\.md skipped: no_project, repo skills skipped: no_project\.$/,
     );
+  });
+
+  it("keeps the manifest's credential source through event redaction (bug 75)", async () => {
+    const { metas, onMeta } = metaCollector();
+    await execute(buildContext({ onMeta }));
+    // What the run's events route serves: the adapter.invoke payload (the meta without its prompt
+    // record, which is its own event) through the event redaction.
+    const { promptRecord: _promptRecord, ...invocation } = metas[0]!;
+    const redacted = redactEventPayload(invocation as unknown as Record<string, unknown>);
+    const manifest = redacted?.runManifest as ClaudeRunManifest;
+    expect(manifest.credentialSource).toEqual({ kind: "agent_env", method: "subscription", connectionId: null, connectionName: null });
+    expect(manifest).not.toHaveProperty("credential");
+    // The redaction still masks the secrets beside it.
+    expect(JSON.stringify(redacted)).not.toContain(SEALED_TEST_CLAUDE_TOKEN);
   });
 
   it("records how the run got GitHub, from the server's context", async () => {

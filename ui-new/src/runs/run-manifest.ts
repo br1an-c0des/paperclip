@@ -5,6 +5,7 @@ import type {
   ClaudeFreshSessionReason,
   ClaudeMdSkipReason,
   ClaudeRepoSkillsSkipReason,
+  ClaudeRunCredential,
   ClaudeRunManifest,
 } from "@paperclipai/shared";
 import { ACTION_WORDS, LEVEL_WORDS } from "@/agents/settings/access-model";
@@ -53,9 +54,26 @@ const FRESH_REASONS: Record<ClaudeFreshSessionReason, string> = {
 const known = <T extends string>(words: Record<T, string>, value: unknown): string | null =>
   typeof value === "string" && value in words ? words[value as T] : null;
 
+/**
+ * The run's credential: `credentialSource`, or `credential` for runs recorded before bug 75's
+ * rename. Event redaction masked that key, so most older runs hold the string "***REDACTED***"
+ * there, which reads as "Unknown method".
+ */
+export function runCredential(
+  manifest: Partial<Pick<ClaudeRunManifest, "credentialSource" | "credential">> | null | undefined,
+): ClaudeRunCredential | string | undefined {
+  return manifest?.credentialSource ?? manifest?.credential ?? undefined;
+}
+
+/** The Credential row of a run: see `credentialWords`. */
+export function credentialText(manifest: Partial<Pick<ClaudeRunManifest, "credentialSource" | "credential">> | null | undefined): string {
+  return credentialWords(runCredential(manifest));
+}
+
 /** "Claude subscription · connection Brian's Max", or "API key · from the agent's environment". */
-export function credentialText(credential: ClaudeRunManifest["credential"] | undefined): string {
+export function credentialWords(credential: ClaudeRunCredential | string | null | undefined): string {
   if (!credential) return "Not recorded";
+  if (typeof credential !== "object") return "Unknown method";
   const method = known(METHOD_WORDS, credential.method) ?? String(credential.method ?? "Unknown method");
   if (credential.kind === "managed_connection") {
     return credential.connectionName ? `${method} · connection ${credential.connectionName}` : `${method} · from an AI connection`;

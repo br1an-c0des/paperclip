@@ -505,7 +505,7 @@ describe.skipIf(!recoveryPostgresSupport.supported)("run preview: what an agent'
     const previewed = await preview(seeded);
     expect(previewed.supported).toBe(true);
     if (!previewed.supported) return;
-    expect(previewed.manifest.credential).toBeNull();
+    expect(previewed.manifest.credentialSource).toBeNull();
     expect(previewed.blockers.map((blocker) => blocker.code)).toEqual(["claude_credential_missing"]);
   }, 60_000);
 
@@ -516,7 +516,7 @@ describe.skipIf(!recoveryPostgresSupport.supported)("run preview: what an agent'
     if (!previewed.supported) return;
     // The secret doesn't exist: the run would stop at the missing binding, and the preview says so.
     expect(previewed.blockers.map((blocker) => blocker.code)).toContain("secret_binding_missing");
-    expect(previewed.manifest.credential).toEqual({ kind: "agent_env", method: "api_key", connectionId: null, connectionName: null });
+    expect(previewed.manifest.credentialSource).toEqual({ kind: "agent_env", method: "api_key", connectionId: null, connectionName: null });
   }, 60_000);
 
   it("says a repo isn't cloned yet rather than cloning it", async () => {

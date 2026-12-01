@@ -326,7 +326,7 @@ so a shared folder would have them rewrite each other's skills.
   | `engine` | `"cli"` |
   | `configDir` | The agent's config folder |
   | `settingSources` | `["user"]`, the agent's own folder |
-  | `credential` | Its kind (`managed_connection` or `agent_env`), method (`subscription`, `api_key`, `auth_token`, `bedrock`, `vertex`, `foundry` or `routed`), and the connection's id and name; never the secret |
+  | `credentialSource` | Its kind (`managed_connection` or `agent_env`), method (`subscription`, `api_key`, `auth_token`, `bedrock`, `vertex`, `foundry` or `routed`), and the connection's id and name; never the secret. Named `credential` until bug 75: event redaction masks that key, so older runs read "Unknown method" |
   | `setAside` | Files moved out of the config folder before the run (section 2), if any |
   | `overriddenEnv` | Variable names from the agent's `env` that the launch overrode (section 2) |
   | `skills` | Plain name, origin (agent assignment, always-on, connector, skill test, repo) and plugin (`paperclip`, `company`, `project`) of each, plus `builtIns: true` and any names loaded twice |

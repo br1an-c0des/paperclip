@@ -2,7 +2,7 @@ import type { HeartbeatRunEvent } from "@paperclipai/shared";
 import { describe, expect, it } from "vitest";
 import { freshRecord, resumedRecord } from "./fixtures/prompt-records";
 import { awaitingInvocationEvents, findInvokeEvent, findPromptEvent, promptSize, readInvocation, readPromptRecord, readRunManifest } from "./invocation";
-import { accessText, claudeMdText, credentialText, instructionsText, repoSkillsSkipped, sessionText, skillGroups } from "./run-manifest";
+import { accessText, claudeMdText, credentialText, credentialWords, instructionsText, repoSkillsSkipped, sessionText, skillGroups } from "./run-manifest";
 
 describe("readInvocation", () => {
   const payload = {
@@ -145,7 +145,7 @@ describe("the run manifest", () => {
     engine: "cli",
     configDir: "/Users/brian/.paperclip/instances/default/companies/c/agents/a/claude",
     settingSources: ["user"],
-    credential: { kind: "managed_connection", method: "subscription", connectionId: "conn-1", connectionName: "Max plan" },
+    credentialSource: { kind: "managed_connection", method: "subscription", connectionId: "conn-1", connectionName: "Max plan" },
     setAside: null,
     overriddenEnv: [],
     skills: [
@@ -193,8 +193,8 @@ describe("the run manifest", () => {
 
   it("puts each part in words", () => {
     const read = readRunManifest({ runManifest: manifest })!;
-    expect(credentialText(read.credential)).toBe("Claude subscription · connection Max plan");
-    expect(credentialText({ kind: "agent_env", method: "api_key", connectionId: null, connectionName: null })).toBe("API key · from the agent's environment");
+    expect(credentialText(read)).toBe("Claude subscription · connection Max plan");
+    expect(credentialWords({ kind: "agent_env", method: "api_key", connectionId: null, connectionName: null })).toBe("API key · from the agent's environment");
     expect(skillGroups(read)).toEqual([
       { plugin: "paperclip", label: "Paperclip", skills: [{ name: "paperclip", clash: false }] },
       { plugin: "company", label: "Company", skills: [{ name: "review", clash: true }] },
@@ -218,11 +218,23 @@ describe("the run manifest", () => {
     expect(sessionText({ mode: "resumed", sessionId: "s-1" }, (id) => id)).toBe("Resumed s-1");
   });
 
+  it("reads the credential of a run recorded before bug 75's rename", () => {
+    const { credentialSource, ...rest } = manifest;
+    // An older run's `credential`, when event redaction left it an object.
+    const old = readRunManifest({ runManifest: { ...rest, credential: credentialSource } })!;
+    expect(credentialText(old)).toBe("Claude subscription · connection Max plan");
+    // Most older runs: redaction masked the key, so the method isn't known.
+    const redacted = readRunManifest({ runManifest: { ...rest, credential: "***REDACTED***" } })!;
+    expect(credentialText(redacted)).toBe("Unknown method");
+    // The new key wins over a leftover old one.
+    expect(credentialText({ credentialSource, credential: "***REDACTED***" })).toBe("Claude subscription · connection Max plan");
+  });
+
   it("copes with a manifest missing fields", () => {
     const partial = readRunManifest({ runManifest: { version: 1, engine: "cli" } })!;
     expect(skillGroups(partial)).toEqual([]);
     expect(claudeMdText(partial).text).toBe("Not recorded");
-    expect(credentialText(partial.credential)).toBe("Not recorded");
+    expect(credentialText(partial)).toBe("Not recorded");
     expect(sessionText(partial.session, (id) => id)).toBe("Not recorded");
   });
 });

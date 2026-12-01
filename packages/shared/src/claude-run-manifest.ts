@@ -59,7 +59,16 @@ export interface ClaudeRunManifest {
   engine: "cli";
   configDir: string;
   settingSources: ["user"];
-  credential: ClaudeRunCredential;
+  /**
+   * The Claude credential the run used: where it came from, never the secret. Named so that event
+   * redaction, which masks any key named `credential`, leaves it alone (bug 75).
+   */
+  credentialSource: ClaudeRunCredential;
+  /**
+   * The same, as runs recorded it before bug 75's rename. Their `adapter.invoke` event's redaction
+   * left the string `"***REDACTED***"` in most; read it only when it's an object.
+   */
+  credential?: ClaudeRunCredential | string;
   setAside: { dir: string; entries: string[] } | null;
   overriddenEnv: string[];
   /**
@@ -141,7 +150,7 @@ export type ClaudeRunPreviewCheckout =
  * the task: each new task starts fresh, later wakes on it resume) and `setAside` (what a run
  * moves out of the config folder is known only when it moves it). `claudeMd` and `repoSkills`
  * can also read `not_cloned` or `base_not_fetched`, and in a task worktree their paths hold
- * `CLAUDE_RUN_PREVIEW_TASK_BRANCH`. `credential` is null when the run would have none (a
+ * `CLAUDE_RUN_PREVIEW_TASK_BRANCH`. `credentialSource` is null when the run would have none (a
  * `claude_credential_missing` blocker says so). `envKeys` are the names from the agent's
  * settings and Paperclip's own; a run adds launch-time ones on top: its wake's and task's
  * (`PAPERCLIP_TASK_ID` and the like), its workspace and scratch folders, the managed git/gh
@@ -149,9 +158,9 @@ export type ClaudeRunPreviewCheckout =
  */
 export type ClaudeRunPreviewManifest = Omit<
   ClaudeRunManifest,
-  "session" | "setAside" | "claudeMd" | "repoSkills" | "credential"
+  "session" | "setAside" | "claudeMd" | "repoSkills" | "credentialSource" | "credential"
 > & {
-  credential: ClaudeRunCredential | null;
+  credentialSource: ClaudeRunCredential | null;
   claudeMd: ClaudeMdLoad | { enabled: false; reason: ClaudeRunPreviewRepoSkipReason };
   repoSkills: ClaudeRepoSkillsLoad | { enabled: false; reason: ClaudeRunPreviewRepoSkipReason };
 };

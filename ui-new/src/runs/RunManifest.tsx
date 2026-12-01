@@ -28,7 +28,7 @@ export function RunManifest(props: { manifest: ClaudeRunManifest }) {
         </InfoTip>
       </div>
       <ManifestList>
-        <CredentialRow credential={props.manifest.credential} />
+        <CredentialRow manifest={props.manifest} />
         <SkillsRow manifest={props.manifest} />
         <Show when={repoSkipped()}>{(reason) => <ManifestRow label="Repo skills">Not loaded: {reason().replace(/^./, (c) => c.toLowerCase())}</ManifestRow>}</Show>
         <McpServersRow servers={props.manifest.mcpServers} />

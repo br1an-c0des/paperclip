@@ -10,7 +10,7 @@ const manifest: ClaudeRunManifest = {
   engine: "cli",
   configDir: "/data/agents/a1/claude",
   settingSources: ["user"],
-  credential: { kind: "managed_connection", method: "subscription", connectionId: "c1", connectionName: "Brian's Max" },
+  credentialSource: { kind: "managed_connection", method: "subscription", connectionId: "c1", connectionName: "Brian's Max" },
   setAside: { dir: "/data/agents/a1/claude.set-aside", entries: ["settings.json"] },
   overriddenEnv: ["CLAUDE_CONFIG_DIR"],
   skills: [

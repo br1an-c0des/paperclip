@@ -50,7 +50,7 @@ describe("buildClaudeRunManifest", () => {
       engine: "cli",
       configDir: "/paperclip/companies/co/agents/ag/claude-config",
       settingSources: ["user"],
-      credential: { kind: "agent_env", method: "subscription", connectionId: null, connectionName: null },
+      credentialSource: { kind: "agent_env", method: "subscription", connectionId: null, connectionName: null },
       setAside: {
         dir: "/paperclip/companies/co/agents/ag/claude-config-set-aside/run-1",
         entries: ["settings.json", "skills"],

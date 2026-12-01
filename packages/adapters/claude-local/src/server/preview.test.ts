@@ -223,7 +223,7 @@ describe("previewClaudeRun", () => {
   it("lists what part 1 refuses at launch, credential first among them", async () => {
     const noCredential = await previewClaudeRun(previewContext(inputs({ env: {} })));
     expect(noCredential.supported && noCredential.blockers.map((blocker) => blocker.code)).toEqual(["claude_credential_missing"]);
-    expect(noCredential.supported && noCredential.manifest.credential).toBeNull();
+    expect(noCredential.supported && noCredential.manifest.credentialSource).toBeNull();
 
     const noToken = await previewClaudeRun(previewContext(inputs({ env: {} }), { runTokenAvailable: false }));
     expect(noToken.supported && noToken.blockers.map((blocker) => blocker.code))
