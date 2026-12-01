@@ -6,8 +6,8 @@ hard fork ([hard-fork-plan.md](hard-fork-plan.md#watching-upstream)), upstream c
 by cherry-pick from these reviews.
 
 - **Freeze point:** `79c8cf8b6` (tag `upstream-freeze`, 2026-11-17)
-- **Last reviewed:** `25b5cad7f9` (2026-11-19)
-- **Last checked:** 2026-11-19
+- **Last reviewed:** `a722935db` (2026-11-21)
+- **Last checked:** 2026-11-21
 
 Decisions: **taken** (with our commit), **skipped** (with the reason), **port later** (a good idea
 whose code doesn't fit; becomes a task or a build plan entry), **deferred** (noted, not taken now; re-evaluate in a later review), **pending** (reported, not decided).
@@ -17,6 +17,58 @@ whose code doesn't fit; becomes a task or a build plan entry), **deferred** (not
 single squashed commit of the pull request's own diff.
 
 ## Reviews
+
+### 2026-11-21: upstream `master`, `25b5cad7f9..a722935db` (2026-11-19 to 2026-11-21)
+
+Merged on 2026-11-30 from a review that ran in a separate session before the 2026-11-19 entry below
+was on `main`, so it covered the whole range from the freeze (`79c8cf8b6..a722935db`, 227 commits).
+Kept here: the candidates after `25b5cad7f9` (74 commits), and those before it that the 2026-11-19
+review didn't list. Candidates the 2026-11-19 review already decided were dropped from this entry.
+No security fixes for code we run, and none fixes an open entry on the bug list. "Applies" was
+checked against `origin/main` at `b12b95be6`; "trivial" means the only conflicts are in removed
+`ui/` or dormant `tests/`/`doc/` files.
+
+Bug fixes in code we run:
+
+| Commit | PR | Title | Applies | Decision |
+| --- | --- | --- | --- | --- |
+| `a09794986` | [#22389](https://github.com/paperclipai/paperclip/pull/22389) | fix(server): stop issue reference syncs from deadlocking on mutual mentions | clean | pending |
+| `a0fe90f24` | [#22428](https://github.com/paperclipai/paperclip/pull/22428) | fix(retry): never offer Retry while a live run owns the task | clean | pending |
+| `c41145e72` | [#22363](https://github.com/paperclipai/paperclip/pull/22363) | fix: wait on pending questions and quiet provider holds | conflict (2 server files) | pending |
+| `621c5577c` | [#22099](https://github.com/paperclipai/paperclip/pull/22099) | fix(tasks): hide More messages when no hidden history exists | trivial | pending |
+| `1b1861c29` | [#22477](https://github.com/paperclipai/paperclip/pull/22477) | Fix skill upload conflicts blocking first-agent onboarding | clean | pending |
+| `a792409d0` | [#22408](https://github.com/paperclipai/paperclip/pull/22408) | fix(tools): retry a named MCP gateway create that loses a deadlock | clean | pending |
+| `97737c4f7` | [#22419](https://github.com/paperclipai/paperclip/pull/22419) | fix(workspaces): give a failed saved-workspace restore a stable error code | clean | pending |
+| `414abc2db` | [#22093](https://github.com/paperclipai/paperclip/pull/22093) | fix(execution-target): give a failed Git context probe a stable error code | clean | pending |
+
+Features worth having (server side; the `ui/` halves don't apply):
+
+| Commit | PR | Title | Applies | Decision |
+| --- | --- | --- | --- | --- |
+| `9bc90cb18` | [#22441](https://github.com/paperclipai/paperclip/pull/22441) | Show useful task notification content | trivial | pending |
+| `6b9952525` | [#19383](https://github.com/paperclipai/paperclip/pull/19383) | build(server): omit tests from production compilation | clean | pending |
+
+Areas and responsibilities follow-ups (#22434, #22513, through `856f14e50`): deferred with the rest
+of that chain in the 2026-11-19 review.
+
+Recommended to skip: `ae2afd525` (#22437, harness list from env); the tool-access and connections
+items `467fd3222`, `7f4cfae5e`, `b6a904554`, `d60cecf62`; and the sandbox, Runner and
+remote-storage items the subject filter missed: `42c8fee59`, `4697a5050`, `7485e0116`, `fa96716bb`.
+
+**Not listed by the 2026-11-19 review** (in its range, found by this one):
+
+| Commit | PR | Title | Applies | Decision |
+| --- | --- | --- | --- | --- |
+| `1355f9354` | [#22312](https://github.com/paperclipai/paperclip/pull/22312) | fix(dispatch): schedule a clean loop-limit continuation with its person's work | clean | pending |
+| `37de2b725` | [#22207](https://github.com/paperclipai/paperclip/pull/22207) | fix(tools): keep audit summaries valid jsonb when the cut lands inside an emoji | clean | pending |
+| `7f9867895`, `443471482` | [#22024](https://github.com/paperclipai/paperclip/pull/22024), [#22251](https://github.com/paperclipai/paperclip/pull/22251) | Recents: keep automated work out; order and archive visibility | trivial / conflict | pending |
+| `bb258a542` | [#22234](https://github.com/paperclipai/paperclip/pull/22234) | fix(connections): explain failed app sign-ins and guide GitHub app install | trivial | pending |
+| `57e85d0d1` | [#22209](https://github.com/paperclipai/paperclip/pull/22209) | fix(adapter-utils): wait for a replacement GitHub broker after a controller restart | by hand: sealed runs use `github-launcher.ts` since step 4b | pending |
+
+Also in that range, recommended to skip: `904c01d1a` (#22015, a flag flip that is our call); the
+tool-access and connections items `b1efe32c6`, `cd656330f`, `01d74a52a`, `264beefef`, `28043f8b9`,
+`d8ae55198`; and the sandbox, Runner and remote-storage items `9911b7052`, `960a2b781`,
+`02ee538be`, `f5f60cfcb`, `eaf6461ce`, `a3f86e5cc`, `42858fe4e`, `d4b7ae553`, `24132dac1`.
 
 ### 2026-11-19: upstream `master` since the freeze
 
