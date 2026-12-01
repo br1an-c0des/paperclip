@@ -805,7 +805,12 @@ function CheckoutsCard(props: { project: Project }) {
         {text("baseRef", "Base branch", "origin/main", "The branch each task's worktree starts from.")}
         {text("branchTemplate", "Branch name", "{{issue.identifier}}-{{slug}}", "The name each task's branch gets.")}
         {text("worktreeParentDir", "Worktree folder", ".paperclip/worktrees", "Where task worktrees are created, relative to the repository.")}
-        {text("provisionCommand", "Setup command", "bash ./scripts/provision-worktree.sh", "Runs in a task's worktree when it's created.")}
+        {text(
+          "provisionCommand",
+          "Setup command",
+          "pnpm install --prefer-offline",
+          "Runs in the task's worktree before every agent turn, not only when the worktree is created, so keep it quick when there's nothing to do. A failure stops the turn. Left empty, scripts/provision-worktree.sh runs if the project workspace has one. A script path starting with ./ runs the project workspace's copy when that copy exists, not the task's.",
+        )}
         {text("runtimeProvisionCommand", "Runtime setup command", "bash ./scripts/provision-runtime.sh", "Runs once before the first service starts, for heavy setup such as seeding a database.")}
         {text("teardownCommand", "Teardown command", "bash ./scripts/teardown-worktree.sh", "Runs when a task's worktree is cleaned up.")}
       </Show>

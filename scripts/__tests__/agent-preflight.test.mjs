@@ -3,7 +3,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync,
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { PLUGIN_SDK_BUILD_MARKERS, pluginSdkBuildStep } from "../agent-preflight.mjs";
+import { PLUGIN_SDK_BUILD_MARKERS, parseArguments, pluginSdkBuildStep } from "../agent-preflight.mjs";
 
 // A worktree with the real ensure-plugin-build-deps script and a stand-in
 // compiler that emits dist/index.js next to the tsconfig it is given.
@@ -71,4 +71,11 @@ test("a failed build fails the preflight", t => {
 test("a build that reports success without its outputs fails the preflight", t => {
   const { root } = worktree(t);
   assert.throws(() => pluginSdkBuildStep(root, () => 0), /no completion marker/);
+});
+
+test("--install-only is off by default and parses on its own", () => {
+  assert.equal(parseArguments([]).installOnly, false);
+  assert.deepEqual(parseArguments(["--install-only"]),
+    { cache: true, forceInstall: false, rustDebug: true, installOnly: true, explain: false });
+  assert.throws(() => parseArguments(["--install"]), /unknown argument --install/);
 });
