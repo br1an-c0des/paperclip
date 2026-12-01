@@ -60,6 +60,23 @@ describe("paperclip_manage_labels", () => {
     expect(api.calls.map(call => call.method)).toEqual(["PATCH"]);
   });
 
+  it("a create that clashes comes back as a clear label_name_taken error", async () => {
+    const api = recordingDispatch(({ body }) => {
+      if ((body as { name: string }).name === "bug") {
+        throw new McpToolError({ status: 409, code: "label_name_taken", message: 'A label named "bug" already exists in this company.' });
+      }
+      return { id: FEATURE, name: "feature", color: "#00ff00" };
+    });
+    const error = await manage.run(testCaller(), manage.input.parse({
+      create: [{ name: "feature", color: "#00ff00" }, { name: " bug ", color: "#ff0000" }], delete: [BUG],
+    }), api).catch((thrown: unknown) => thrown);
+    expect(error).toBeInstanceOf(McpToolError);
+    expect(error).toMatchObject({ status: 409, code: "label_name_taken" });
+    expect((error as Error).message).toMatch(/^Can't create label "bug": another label in the company already has that name\./);
+    expect((error as Error).message).toMatch(/Changes before this one were already made/);
+    expect(api.calls.map(call => call.method)).toEqual(["POST", "POST"]);
+  });
+
   it("says when earlier changes were made before a clash", async () => {
     const api = recordingDispatch(({ path }) => {
       if (path === `/labels/${FEATURE}`) throw new McpToolError({ status: 409, code: "label_name_taken", message: "taken" });
