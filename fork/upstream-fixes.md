@@ -160,7 +160,7 @@ Every open entry (and each moved one) links to its task in the paperclip fork pr
 | 118 | [The catalog install dialog switches to its reinstall state mid-install](#118-the-catalog-install-dialog-switches-to-its-reinstall-state-mid-install) | candidate · [BRA-145](/BRA/issues/BRA-145) | | | 2026-11-30 | | |
 | 119 | [The skill audit reports Paperclip app links as broken links](#119-the-skill-audit-reports-paperclip-app-links-as-broken-links) | candidate · [BRA-146](/BRA/issues/BRA-146) | | | 2026-11-30 | | |
 | 120 | [Installing a Paperclip catalog skill toasts audit warnings that read as a failure](#120-installing-a-paperclip-catalog-skill-toasts-audit-warnings-that-read-as-a-failure) | candidate · [BRA-147](/BRA/issues/BRA-147) | | | 2026-11-30 | | |
-| 121 | [E2E can't find Playwright's browser in an agent run with its own home folder](#121-e2e-cant-find-playwrights-browser-in-an-agent-run-with-its-own-home-folder) | fixed (the image sets the variable, `ccc43cd419`, deployed; sealed runs inherit it, `SEALED_HOST_ENV_KEYS`, not deployed) · [BRA-154](/BRA/issues/BRA-154) | `agent-run-env` | | 2026-12-01 | | |
+| 121 | [E2E can't find Playwright's browser in an agent run with its own home folder](#121-e2e-cant-find-playwrights-browser-in-an-agent-run-with-its-own-home-folder) | fixed (the image sets the variable, `ccc43cd419`, deployed; sealed runs inherit it, `c8580cd01`, deployed; checked in an agent run 2026-12-01, [BRA-149](/BRA/issues/BRA-149)) · [BRA-154](/BRA/issues/BRA-154) | `agent-run-env` | | 2026-12-01 | | |
 
 Entries 34–39 were the build plan's stage 2a list until Nov 16, 2026 (2a-1 to 2a-6). Its 2a-7, the
 plugin SDK link on Windows, is entry 4.
@@ -2253,4 +2253,7 @@ in `$HOME/.cache/ms-playwright`, finds nothing, and every e2e test fails at laun
   `<temporary HOME>/cache`, so that's where it looked. The temporary `HOME` also empties other
   per-user caches each run (corepack downloads pnpm again, for one); slower, not broken. Takes
   effect at the next deploy; to check, run ui-new's `test:e2e` from an agent run.
+- **Checked fixed (2026-12-01, [BRA-149](/BRA/issues/BRA-149)):** on the deploy with `c8580cd01`,
+  an agent run has `PLAYWRIGHT_BROWSERS_PATH` alongside its temporary `HOME`, and ui-new's
+  `test:e2e` passes 55/55 (3 skipped by design).
 
