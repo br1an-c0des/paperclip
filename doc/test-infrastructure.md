@@ -49,7 +49,9 @@ takes another file, `=off` none. `scripts/with-test-lock.mjs <command>` does the
 hand, once on its final commit (`gh workflow run test.yml -R br1an-c0des/paperclip --ref <branch>`).
 Pull requests run it only when they come from another repository. It stopped running on every
 branch push on 2026-12-02: that volume got GitHub to pause the repo's workflows
-([BRA-210](/BRA/issues/BRA-210)). Its jobs:
+([BRA-210](/BRA/issues/BRA-210)). A green run on a branch's final commit is the gate before
+merging into `main` ([BRA-216](/BRA/issues/BRA-216)); when GitHub can't run (no run within 5
+minutes), the local checks in CLAUDE.md are the gate instead. Its jobs:
 
 - a typecheck job, which also runs the `node --test` script tests (`corepack pnpm test:runner`);
 - a ui-new job: its unit tests, `vite build` and the mocked Playwright suite (report uploaded on
@@ -80,8 +82,10 @@ failed, since a re-run that passes hides the failure in the run list.
 **Pre-push hook.** `corepack pnpm hooks:install` sets `core.hooksPath` to `.githooks`, for every
 worktree of the clone. Before a push, `scripts/pre-push.mjs` typechecks the packages the pushed
 range changes and the packages that depend on them (`pnpm -r --filter "...[<base>]" typecheck`;
-the whole workspace when a root `package.json`, lockfile, `pnpm-workspace.yaml` or `tsconfig*.json`
-changes), then runs `test:quick` on the pushed range, unless only Markdown changed, holding the machine lock (`/tmp/paperclip-test-bench.lock`) while they run so parallel pushes take turns. Bypass with `git push --no-verify`
+never the whole workspace, about 6.5 GB and the Runner's `cargo check`, which every CI run
+typechecks; a change to a root `package.json`, lockfile, `pnpm-workspace.yaml` or `tsconfig*.json`
+gets a note saying the local typecheck doesn't cover it), then runs `test:quick` on the pushed
+range, unless only Markdown changed, holding the machine lock (`/tmp/paperclip-test-bench.lock`) while they run so parallel pushes take turns. Bypass with `git push --no-verify`
 or `PAPERCLIP_SKIP_PREPUSH=1`. See [fork/green-push.md](../fork/green-push.md).
 
 **Server projects.** `server/vitest.config.ts` splits the server's files into two Vitest projects:

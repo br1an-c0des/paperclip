@@ -17,6 +17,7 @@ import {
   prePushLockDecision,
   planPush,
   pushRanges,
+  rootFilesEveryPackageReads,
   runChecks,
 } from "../pre-push.mjs";
 
@@ -127,17 +128,27 @@ test("planPush: a code change typechecks the changed packages and their dependen
   assert.deepEqual(plan.warnings, []);
 });
 
-test("planPush: a change to a root file every package reads typechecks the whole workspace", () => {
+test("planPush: a change to a root file every package reads typechecks only the changed packages, and says so", () => {
   for (const file of ["package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "tsconfig.base.json", "tsconfig.json"]) {
     const repo = fakeRepo({ changedFiles: () => ["server/src/app.ts", file] });
     const plan = planPush([update("refs/heads/feat", C, "refs/heads/feat", zero)], repo, {});
-    assert.deepEqual(plan.checks[0].args, ["pnpm", "typecheck"], file);
+    assert.deepEqual(plan.checks[0].args, ["pnpm", "-r", "--filter", `...[${A}]`, "typecheck"], file);
+    assert.ok(plan.checks.every((check) => !(check.command === "corepack" && check.args.join(" ") === "pnpm typecheck")), file);
+    const notes = plan.notes.join("\n");
+    assert.ok(notes.includes(file), file);
+    assert.match(notes, /whole workspace/);
   }
   for (const file of ["server/package.json", "packages/db/tsconfig.json", "Dockerfile"]) {
     const repo = fakeRepo({ changedFiles: () => [file] });
     const plan = planPush([update("refs/heads/feat", C, "refs/heads/feat", zero)], repo, {});
     assert.deepEqual(plan.checks[0].args, ["pnpm", "-r", "--filter", `...[${A}]`, "typecheck"], file);
+    assert.deepEqual(plan.notes, [], file);
   }
+});
+
+test("rootFilesEveryPackageReads picks out the root files only", () => {
+  assert.deepEqual(rootFilesEveryPackageReads(["package.json", "server/package.json", "tsconfig.base.json", "ui-new/tsconfig.json"]),
+    ["package.json", "tsconfig.base.json"]);
 });
 
 test("planPush: two refs with different bases typecheck the union of their changes", () => {
@@ -188,11 +199,27 @@ test("planPush: uncommitted changes to tracked files are warned about, and the c
   assert.match(plan.warnings.join("\n"), /server\/src\/app\.ts/);
 });
 
-test("planPush: with no base to compare against, it runs the typecheck only and says so", () => {
+test("planPush: with no base to compare against, it checks nothing and says so", () => {
   const repo = fakeRepo({ mergeBase: () => null });
   const plan = planPush([update("refs/heads/feat", C, "refs/heads/feat", zero)], repo, {});
-  assert.deepEqual(plan.checks.map((check) => check.name), ["typecheck"]);
-  assert.match(plan.warnings.join("\n"), /main/);
+  assert.deepEqual(plan.checks, []);
+  const warning = plan.warnings.join("\n");
+  assert.match(warning, /No base for feat/);
+  assert.match(warning, /main/);
+  assert.match(warning, /GitHub/);
+});
+
+test("planPush: of two refs at HEAD, one without a base, the other is still checked", () => {
+  const repo = fakeRepo({ mergeBase: (left) => (left === B ? B : null), changedFiles: () => ["server/src/app.ts"] });
+  const plan = planPush([
+    update("refs/heads/feat", C, "refs/heads/feat", B),
+    update("refs/heads/feat", C, "refs/heads/orphan", zero),
+  ], repo, {});
+  assert.deepEqual(plan.checks.map((check) => [check.name, ...check.args.slice(-2)]), [
+    ["typecheck", `...[${B}]`, "typecheck"],
+    ["test:quick", "--changed", B],
+  ]);
+  assert.match(plan.warnings.join("\n"), /No base for orphan/);
 });
 
 test("planPush: two refs with the same base run quick once", () => {

@@ -4,26 +4,24 @@ How to push so the CI run comes back green: the checks to run before a push, whi
 given change needs, and what to do when a run fails anyway. The reasons behind each step are in
 [ci-review-2026-11-21.md](ci-review-2026-11-21.md).
 
-CI runs the thorough tier and the whole-workspace typecheck on every push
-([.github/workflows/test.yml](../.github/workflows/test.yml)). You can't run the thorough tier on
-every push locally (~21 min), so the aim is to run the cheap checks that catch what CI would.
+CI ([.github/workflows/test.yml](../.github/workflows/test.yml)) runs the core tier and the
+whole-workspace typecheck on every push to `main`, and on a branch's final commit when started by
+hand; that branch run is the merge gate ([BRA-216](/BRA/issues/BRA-216), CLAUDE.md "Tests"). The
+aim before a push is to run the cheap checks that catch what CI would.
 
 ## Before every push
 
-Run these two from the repo root, or let the pre-push hook run them for you (below). Together they
-take about 5 minutes.
+Run these from the repo root, or let the pre-push hook run them for you (below).
 
 ```bash
-corepack pnpm typecheck
-```
-
-```bash
+corepack pnpm -r --filter "...[main]" typecheck   # the packages you changed and their dependents
 corepack pnpm test:quick
 ```
 
-1. **Typecheck the whole workspace, not one package.** A change to a shared type has to compile in
-   every package that builds it, the dormant ones included. A plugin's test fixture broke a run
-   this way.
+1. **Typecheck what you changed and what depends on it.** A change to a shared type has to compile
+   in every package that builds it. The whole workspace (`corepack pnpm typecheck`, about 6.5 GB
+   and the Runner's `cargo check`) is CI's job; run it locally only when you change a root
+   `package.json`, the lockfile or a root `tsconfig*.json`, which no package filter picks up.
 2. **`test:quick`** runs the tests your change touches, by name and import. Name matching skips
    generic file names (`index`, `test`, `config`, `run` and the rest of `genericNames` in
    `scripts/test.mjs`), which would otherwise select dozens of unrelated tests. Unless the change is
@@ -33,7 +31,8 @@ corepack pnpm test:quick
    red runs a local check could have caught. A new test that checks the whole app belongs in that
    list.
 
-**The pre-push hook** runs both on every push. Turn it on once per clone:
+**The pre-push hook** runs both on every push (the typecheck on the pushed range's packages only,
+with a note when a root file changed). Turn it on once per clone:
 
 ```bash
 corepack pnpm hooks:install
@@ -89,8 +88,9 @@ corepack pnpm hooks:install
 - **Merge `main` into the branch before its last push** when `main` has moved. CI tests the branch
   head. The merge into `main` creates a new tree, and that tree is only tested after you've pushed
   it.
-- **Merge into `main` only after the branch's latest push is green**, then push `main`. Its run
-  should be the same tree passing again.
+- **Merge into `main` only after a green Test run on the branch's final commit**, started by hand
+  once (`gh workflow run test.yml -R br1an-c0des/paperclip --ref <branch>`), then push `main`. Its
+  run should be the same tree passing again. When GitHub can't run, the local checks are the gate.
 
 ## When a run fails anyway
 
