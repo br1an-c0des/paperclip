@@ -64,7 +64,7 @@ corepack pnpm hooks:install
 | `ui-new` | `corepack pnpm --filter @paperclipai/ui-new typecheck` and `test`. If you changed a page, also `test:e2e` (mocked, no server); CI's ui-new job runs it too, with `vite build`. |
 | Test infrastructure (`scripts/test.mjs`, `scripts/test-tiers.json`, vitest configs) | `corepack pnpm test:runner`, and `node scripts/test.mjs --dry-run --tier thorough --shard 1/10` to check every file still lands in exactly one shard. |
 | Shared code that dormant areas use | The opt-in files concerned (`corepack pnpm test:optin`, or a `--files` list). Push runs don't include them; the weekly opt-in run does, after the fact. |
-| A `Dockerfile`, `deploy/`, a `package.json` or the lockfile | Nothing extra: CI builds the Docker images for such a push, which adds about 11 minutes to its run. |
+| A `Dockerfile`, `deploy/docker-compose.yml`, a `package.json` or the lockfile | Nothing extra: CI builds the Docker images for such a push, which adds about 11 minutes to its run. |
 | Only Markdown | Nothing. CI still runs, and that's fine. |
 
 ## New or changed tests
