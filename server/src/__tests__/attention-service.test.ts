@@ -16,6 +16,7 @@ import {
   createDb,
   decisionQueueItems,
   decisionQueues,
+  decisionRetention,
   decisions,
   decisionTriage,
   documents,
@@ -2726,5 +2727,33 @@ describeEmbeddedPostgres("attention service", () => {
       expect(byKey.get(key)).toMatchObject({ shelf: true, retentionDays: 30, archivedAt: null });
     }
     expect(byKey.get(`approval:${queueApprovalId}`)).toMatchObject({ shelf: true, retentionDays: 10 });
+  });
+
+  it("takes a kept item off the aging shelf", async () => {
+    const { companyId, workerId } = await seedCompany("KEP");
+    const now = Date.parse("2026-08-02T12:00:00.000Z");
+    const idleAt = new Date("2026-06-30T12:00:00.000Z");
+    const approvalId = randomUUID();
+    await db.insert(approvals).values({
+      id: approvalId,
+      companyId,
+      type: "request_board_approval",
+      requestedByAgentId: workerId,
+      status: "pending",
+      payload: { title: "Old approval" },
+      createdAt: idleAt,
+      updatedAt: idleAt,
+    });
+    const svc = attentionService(db, { now: () => now });
+    const find = async () => (await svc.list(companyId, { userId: "board-user", limit: 100 }))
+      .items.find((item) => item.sourceKind === "approval" && item.subject.id === approvalId);
+
+    expect(await find()).toMatchObject({ shelf: true, keep: false });
+
+    await db.update(decisionRetention).set({ keep: true }).where(eq(decisionRetention.sourceId, approvalId));
+    expect(await find()).toMatchObject({ shelf: false, keep: true });
+
+    await db.update(decisionRetention).set({ keep: false }).where(eq(decisionRetention.sourceId, approvalId));
+    expect(await find()).toMatchObject({ shelf: true, keep: false });
   });
 });

@@ -743,11 +743,13 @@ async function enrichAttentionItems(
     const retention = retentionBySource.get(key);
     const overrides = retentionDaysBySource.get(key) ?? [];
     const retentionDays = overrides.length > 0 ? Math.min(...overrides) : DEFAULT_DECISION_SHELF_DAYS;
+    const keep = retention?.keep ?? false;
     return {
       ...item,
-      shelf: timestamp(item.activityAt) <= now - retentionDays * 86_400_000,
+      // On the aging shelf: idle past its retention days and not kept (Keep takes it off).
+      shelf: !keep && timestamp(item.activityAt) <= now - retentionDays * 86_400_000,
       retentionDays,
-      keep: retention?.keep ?? false,
+      keep,
       archivedAt: retention?.archivedAt ? toIso(retention.archivedAt) : null,
       retentionVersion: retention?.version ?? 0,
     };

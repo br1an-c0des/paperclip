@@ -21,8 +21,8 @@ import type { Request, RequestKind } from "@/requests/request-model";
  *   (board 14b).
  * - The aging shelf (decision 39, D5): a request idle past its retention days (30 unless a queue
  *   says otherwise) leaves Needs you for a collapsed "Older than 30 days" group at its bottom, until
- *   you Keep it. The server flags `shelf` whether or not the item is kept, so a kept item counts as
- *   active here. Alerts don't age.
+ *   you Keep it. The server clears `shelf` on a kept item; `onShelf` checks `keep` too, so Keep's
+ *   optimistic patch moves the item at once. Alerts don't age.
  * - Time: Needs you splits into New today and Earlier, by when each request arrived, most urgent
  *   first within each; Updates groups your tasks by their latest activity (M10). "New" marks what
  *   arrived since you last opened the Inbox (`seen.ts`).

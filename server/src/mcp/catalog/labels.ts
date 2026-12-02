@@ -35,23 +35,29 @@ export const LABEL_TOOLS = [
     ),
     run: async (caller, args, api) => {
       const created = [];
-      for (const label of args.create ?? []) {
-        created.push(pick(await api("POST", `/companies/${pathId(caller.companyId)}/labels`, label), LABEL_FIELDS));
-      }
       const updated = [];
+      // A name clash is a 409 label_name_taken from the API; say which change hit it and what to do.
+      const nameTaken = (error: unknown, what: string) => {
+        if (!(error instanceof McpToolError && error.code === "label_name_taken")) return error;
+        return new McpToolError({
+          status: 409, code: "label_name_taken",
+          message: `${what}: another label in the company already has that name.`
+            + ` Pick another name, or use the existing label (paperclip_list_labels).`
+            + (created.length || updated.length ? ` Changes before this one were already made.` : ""),
+        });
+      };
+      for (const label of args.create ?? []) {
+        try {
+          created.push(pick(await api("POST", `/companies/${pathId(caller.companyId)}/labels`, label), LABEL_FIELDS));
+        } catch (error) {
+          throw nameTaken(error, `Can't create label "${label.name}"`);
+        }
+      }
       for (const { labelId, ...change } of args.update ?? []) {
         try {
           updated.push(pick(await api("PATCH", `/labels/${pathId(labelId)}`, change), LABEL_FIELDS));
         } catch (error) {
-          if (error instanceof McpToolError && error.code === "label_name_taken") {
-            throw new McpToolError({
-              status: 409, code: "label_name_taken",
-              message: `Can't rename label ${labelId} to "${change.name}": another label in the company already has that name.`
-                + ` Pick another name, or use the existing label (paperclip_list_labels).`
-                + (created.length || updated.length ? ` Changes before this one were already made.` : ""),
-            });
-          }
-          throw error;
+          throw nameTaken(error, `Can't rename label ${labelId} to "${change.name}"`);
         }
       }
       const deleted = [];

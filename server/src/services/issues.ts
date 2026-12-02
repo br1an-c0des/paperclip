@@ -180,7 +180,7 @@ import {
   normalizeIssueIdentifier as normalizeIssueReferenceIdentifier,
 } from "@paperclipai/shared";
 import { conflict, forbidden, HttpError, notFound, unprocessable } from "../errors.js";
-import { foreignKeyViolation } from "../db-errors.js";
+import { foreignKeyViolation, isUniqueViolation } from "../db-errors.js";
 import { logger } from "../middleware/logger.js";
 import { parseObject } from "../adapters/utils.js";
 import {
@@ -13457,19 +13457,29 @@ export function issueService(db: Db) {
         .where(eq(labels.id, id))
         .then((rows) => rows[0] ?? null),
 
+    /**
+     * Creates a label. Names are unique per company, so a clash is a 409 `label_name_taken`, as
+     * for a rename. The unique index catches two creates racing for the same name.
+     */
     createLabel: async (
       companyId: string,
       data: Pick<typeof labels.$inferInsert, "name" | "color">,
     ) => {
-      const [created] = await db
-        .insert(labels)
-        .values({
-          companyId,
-          name: data.name.trim(),
-          color: data.color,
-        })
-        .returning();
-      return created;
+      const name = data.name.trim();
+      const taken = () => conflict(`A label named "${name}" already exists in this company.`, { code: "label_name_taken" });
+      const [clash] = await db.select({ id: labels.id }).from(labels)
+        .where(and(eq(labels.companyId, companyId), eq(labels.name, name)));
+      if (clash) throw taken();
+      try {
+        const [created] = await db
+          .insert(labels)
+          .values({ companyId, name, color: data.color })
+          .returning();
+        return created;
+      } catch (error) {
+        if (isUniqueViolation(error, "labels_company_name_idx")) throw taken();
+        throw error;
+      }
     },
 
     /**
@@ -13480,15 +13490,20 @@ export function issueService(db: Db) {
       const [before] = await tx.select().from(labels).where(eq(labels.id, id)).for("update");
       if (!before) return null;
       const name = patch.name?.trim();
+      const taken = () => conflict(`A label named "${name}" already exists in this company.`, { code: "label_name_taken" });
       if (name !== undefined && name !== before.name) {
         const [clash] = await tx.select({ id: labels.id }).from(labels)
           .where(and(eq(labels.companyId, before.companyId), eq(labels.name, name)));
-        if (clash) throw conflict(`A label named "${name}" already exists in this company.`, { code: "label_name_taken" });
+        if (clash) throw taken();
       }
+      // The unique index catches two renames racing onto the same name.
       const [after] = await tx.update(labels)
         .set({ ...(name !== undefined ? { name } : {}), ...(patch.color !== undefined ? { color: patch.color } : {}), updatedAt: new Date() })
         .where(eq(labels.id, id))
-        .returning();
+        .returning()
+        .catch((error: unknown) => {
+          throw isUniqueViolation(error, "labels_company_name_idx") ? taken() : error;
+        });
       await notifyStatusCardIssueChange(tx, before.companyId);
       return { before, after: after! };
     }),
