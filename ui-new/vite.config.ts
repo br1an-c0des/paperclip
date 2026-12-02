@@ -138,9 +138,18 @@ export default defineConfig(({ command }) => ({
   // Tests for view models and key components (build plan, "How it's built"). They run in jsdom so
   // components can render; vite-plugin-solid resolves Solid's browser build for them.
   test: {
+    // PAPERCLIP_TEST_MAX_WORKERS caps the workers, as it does for scripts/test.mjs (2 in agent runs
+    // on server1). Unset, Vitest's default: one fewer than the cores, which took 7.5 GB there.
+    maxWorkers: maxTestWorkers(),
     environment: "jsdom",
     include: ["src/**/*.test.{ts,tsx}"],
     setupFiles: ["./src/test/setup.ts"],
     restoreMocks: true,
   },
 }));
+
+/** PAPERCLIP_TEST_MAX_WORKERS as a positive integer, or undefined (Vitest's default) when unset. */
+function maxTestWorkers(): number | undefined {
+  const value = Number(process.env.PAPERCLIP_TEST_MAX_WORKERS);
+  return Number.isInteger(value) && value > 0 ? value : undefined;
+}

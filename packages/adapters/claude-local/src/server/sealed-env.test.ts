@@ -16,6 +16,7 @@ describe("projectSealedHostEnvironment", () => {
     HTTPS_PROXY: "http://proxy:3128",
     NODE_EXTRA_CA_CERTS: "/etc/ca.pem",
     PLAYWRIGHT_BROWSERS_PATH: "/paperclip/.cache/ms-playwright",
+    PAPERCLIP_TEST_MAX_WORKERS: "2",
     HOME: "/home/server",
     USERPROFILE: "C:\\Users\\server",
     XDG_CONFIG_HOME: "/home/server/.config",
@@ -41,6 +42,8 @@ describe("projectSealedHostEnvironment", () => {
       HTTPS_PROXY: "http://proxy:3128",
       NODE_EXTRA_CA_CERTS: "/etc/ca.pem",
       PLAYWRIGHT_BROWSERS_PATH: "/paperclip/.cache/ms-playwright",
+      // The test-worker cap set for agent runs on server1 (BRA-215).
+      PAPERCLIP_TEST_MAX_WORKERS: "2",
     });
   });
 

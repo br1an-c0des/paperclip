@@ -76,10 +76,12 @@ Agents start cold, so the brief carries everything. Include:
 3. **The work:** the goal, the boards and plan sections to read, the files it owns, and what to leave
    alone.
 4. **Tests:** run `corepack pnpm test:quick` before finishing, plus the specific files it changed
-   or added. Don't run the whole core tier unless asked (the manager runs the local checks before
-   merging), and never extended or opt-in unless asked. Any full local run takes
-   the machine lock: `flock /tmp/paperclip-test-bench.lock …`. A change that reaches into opt-in
-   areas (dormant halves, the Runner, other adapters, plugins, chat channels) runs those files too.
+   or added with `corepack pnpm test:file <paths…>` (never bare `vitest run`). Don't run the whole
+   core tier unless asked (the manager runs the local checks before merging), and never extended
+   or opt-in unless asked. Every test command takes the machine lock itself and may wait for
+   another agent's run: give it a long timeout (or run it in the background) instead of retrying or
+   starting a second one, and don't add `flock`. A change that reaches into opt-in areas (dormant
+   halves, the Runner, other adapters, plugins, chat channels) runs those files too.
 5. **Finish:** commit on its branch with clear messages; don't push, don't merge, don't edit the
    shared docs.
 6. **Report back:** what it built, what it left out and why, API gaps it hit (with the requests

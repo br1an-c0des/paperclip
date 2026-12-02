@@ -13,8 +13,8 @@ import {
   defaultLockFile,
   formatDuration,
   isMarkdown,
-  lockDecision,
   parsePushLines,
+  prePushLockDecision,
   planPush,
   pushRanges,
   runChecks,
@@ -269,12 +269,24 @@ test("formatDuration shows seconds, then minutes", () => {
   assert.equal(formatDuration(65_000), "1 min 5 s");
 });
 
+// The shared decision's own cases (the handoff, an ancestor holding the lock) are in test-lock.test.mjs.
+const lockDecision = (env, options) => prePushLockDecision(env, { root: "/repo", ...options });
+
 test("lockDecision: the machine lock by default, the path PAPERCLIP_PREPUSH_LOCK names otherwise", () => {
   assert.equal(defaultLockFile, "/tmp/paperclip-test-bench.lock");
-  assert.deepEqual(lockDecision({}, { flockAvailable: true }), { file: defaultLockFile, notes: [], warnings: [] });
+  assert.deepEqual(lockDecision({}, { flockAvailable: true }), { file: defaultLockFile, held: null, notes: [], warnings: [] });
   assert.deepEqual(lockDecision({ PAPERCLIP_PREPUSH_LOCK: "  " }, { flockAvailable: true }).file, defaultLockFile);
   assert.deepEqual(lockDecision({ PAPERCLIP_PREPUSH_LOCK: "/tmp/x.lock" }, { flockAvailable: true }),
-    { file: "/tmp/x.lock", notes: [], warnings: [] });
+    { file: "/tmp/x.lock", held: null, notes: [], warnings: [] });
+  // A relative path is the repository's.
+  assert.equal(lockDecision({ PAPERCLIP_PREPUSH_LOCK: "x.lock" }, { flockAvailable: true }).file, "/repo/x.lock");
+});
+
+test("lockDecision: a lock the run that started the hook holds isn't taken again", () => {
+  const decision = lockDecision({ PAPERCLIP_TEST_LOCK_HELD: defaultLockFile }, { flockAvailable: true });
+  assert.equal(decision.file, null);
+  assert.equal(decision.held, defaultLockFile);
+  assert.match(decision.notes.join("\n"), /running the checks under it/);
 });
 
 test("lockDecision: PAPERCLIP_PREPUSH_LOCK=off runs without the lock, and says so", () => {
@@ -292,7 +304,7 @@ test("lockDecision: without flock it warns and runs without the lock", () => {
   const decision = lockDecision({}, { flockAvailable: false });
   assert.equal(decision.file, null);
   assert.match(decision.warnings.join("\n"), /flock/);
-  assert.match(decision.warnings.join("\n"), /without the machine lock/);
+  assert.match(decision.warnings.join("\n"), /the checks run without the machine lock/);
   assert.match(decision.warnings.join("\n"), /paperclip-test-bench\.lock/);
 });
 
@@ -304,7 +316,8 @@ test("lockDecision: without flock it warns and runs without the lock", () => {
 
 function testEnv(env) {
   const base = childEnv(process.env, ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_PREFIX",
-    "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "PAPERCLIP_PREPUSH_LOCK", "PAPERCLIP_SKIP_PREPUSH"]);
+    "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "PAPERCLIP_PREPUSH_LOCK", "PAPERCLIP_SKIP_PREPUSH",
+    "PAPERCLIP_TEST_LOCK_HELD"]);
   return { ...base, ...env };
 }
 
@@ -487,6 +500,29 @@ test("hook: a second push waits for the machine lock while a first one's checks 
   } finally {
     first.cleanup();
     second.cleanup();
+  }
+});
+
+test("hook: the checks are told the hook holds the lock, so test:quick runs under it", { timeout: 30_000 }, () => {
+  const repo = makeRepo();
+  try {
+    const log = path.join(repo.dir, "held.log");
+    const stub = path.join(repo.dir, "held-stub.sh");
+    writeFileSync(stub, `#!/bin/sh\necho "$1 $PAPERCLIP_TEST_LOCK_HELD" >> "${log}"\n`);
+    chmodSync(stub, 0o755);
+    const lock = path.join(repo.dir, "machine.lock");
+    repo.commit("app.ts", "export const a = 7;\n");
+    const result = gitIn(repo.work, ["push", "origin", "feat"], { PAPERCLIP_PREPUSH_LOCK: lock, PAPERCLIP_PREPUSH_CHECK_COMMAND: stub });
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(readFileSync(log, "utf8").trim().split("\n"), [`typecheck ${lock}`, `test:quick ${lock}`]);
+    // Without the lock, there's nothing to hand over.
+    rmSync(log);
+    repo.commit("app.ts", "export const a = 8;\n");
+    const unlocked = gitIn(repo.work, ["push", "origin", "feat"], { PAPERCLIP_PREPUSH_LOCK: "off", PAPERCLIP_PREPUSH_CHECK_COMMAND: stub });
+    assert.equal(unlocked.status, 0, unlocked.stderr);
+    assert.deepEqual(readFileSync(log, "utf8").split("\n").filter(Boolean), ["typecheck ", "test:quick "]);
+  } finally {
+    repo.cleanup();
   }
 });
 

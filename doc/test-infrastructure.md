@@ -18,18 +18,32 @@ split into core, which gates, and extended, which reports
 | thorough | `pnpm test:thorough` | core and extended together: every test file except `optIn` ones (the old default). |
 | optin | `pnpm test:optin` | Files matching `optIn` globs in `scripts/test-tiers.json`, each with its reason: dormant halves of split files (`*.dormant.test.ts`), the Runner, other adapters, the CLI, plugins, chat channels, cloud and sandbox code. On demand only. |
 | all | `pnpm test:all` | thorough (core and extended), then optin. |
+| file | `pnpm test:file <path>… [-- <vitest args>]` | The test files named, and those under a directory named (paths relative to where it's run), whatever their tier, each in the phase its tier uses. Use it instead of bare `vitest run`. |
 
 `scripts/test.mjs` runs a tier as a few `vitest run` invocations from the repo root (server files
 in parallel, then `serialServer` files one at a time, then every other project), runs every phase
 even after a failure, and prints one summary. Before running it lists each phase with
 `vitest list --filesOnly` and stops unless every test file lands in exactly one phase, so a new file
-can't be silently skipped. Options: `--workers N` (default min(8, cores ÷ 2, free memory ÷ 1.5 GB)),
+can't be silently skipped. Options: `--workers N` (default min(8, cores ÷ 2, (free memory − 3 GB) ÷ 1.5 GB),
+where free memory is the smaller of `MemAvailable` and the room under any cgroup memory limit;
+`PAPERCLIP_TEST_MAX_WORKERS` caps both the default and `--workers`),
 `--shard i/n` (longest-first split by expected seconds, the same on every machine: CI's own timings
 in `scripts/test-weights.json`, then `fork/test-suite-audit/classification.csv`, then the median),
 `--report-dir <dir>` (keep each phase's Vitest JSON report), `--files <list>`, `--dry-run`, and
 `-- <vitest args>`. Refresh the weights from recent green runs with
 `node scripts/refresh-shard-weights.mjs [--run <id> …]` and commit the file; CI keeps the reports
 14 days.
+
+**The machine lock** ([BRA-215](/BRA/issues/BRA-215)). Every run but `--dry-run` takes
+`/tmp/paperclip-test-bench.lock` before it lists any file (listing alone takes about 0.6 GB), and
+holds it until its last phase ends; a second run waits, says who holds it, and reminds every
+minute. `scripts/test-lock.mjs` holds it in a small `flock` process of its own, so a crash or a kill
+releases it and nothing the tests leave running keeps it. A run passes `PAPERCLIP_TEST_LOCK_HELD`
+to its children, and finds an ancestor `flock` on the same file in `/proc/locks`, so neither the
+pre-push hook's `test:quick` nor `flock … pnpm test` waits on itself. `PAPERCLIP_TEST_LOCK=<path>`
+takes another file, `=off` none. `scripts/with-test-lock.mjs <command>` does the same for ui-new's
+`test` and `test:e2e`, whose Vitest and Playwright worker counts also follow
+`PAPERCLIP_TEST_MAX_WORKERS`. In CI each job has its own machine, so the lock is always free there.
 
 **CI.** `.github/workflows/test.yml` runs on every push to `main`, and on a branch when started by
 hand, once on its final commit (`gh workflow run test.yml -R br1an-c0des/paperclip --ref <branch>`).

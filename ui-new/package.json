@@ -9,9 +9,9 @@
     "build": "vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit && tsc --noEmit -p e2e",
-    "test": "vitest run",
+    "test": "node ../scripts/with-test-lock.mjs vitest run",
     "test:watch": "vitest",
-    "test:e2e": "playwright test"
+    "test:e2e": "node ../scripts/with-test-lock.mjs playwright test"
   },
   "dependencies": {
     "@codemirror/commands": "^6.11.0",
