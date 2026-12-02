@@ -1,16 +1,22 @@
-# The fork's CI (hard-fork step 3a, round 2): typecheck, ui-new's tests, build and mocked e2e, the
-# core test tier split into shards, and the Docker image deploy.sh builds, when a push changes
-# what it's built from. The extended tier runs nightly instead (extended-nightly.yml), and the
+# The repo's CI (hard-fork step 3a, round 2): typecheck, ui-new's tests, build and mocked e2e, the
+# core test tier split into shards, and the Docker image deploy.sh builds, when a commit changes
+# what it's built from. The extended tier runs weekly instead (extended-nightly.yml), and the
 # opt-in tier only on demand (optin.yml): fork/test-core-proposal.md. Upstream's 38 workflows were removed; they're readable at the tag
 # `upstream-freeze`. Design and numbers: fork/test-suite-audit/results-ci.md.
 #
-# Runs on every push to any branch. Pull requests run it only when they come from another
-# repository: a branch in this one has already been tested by its push.
+# Runs on every push to main, and on demand on any branch: run it once on a branch's final commit
+# before merging it,
+#   gh workflow run test.yml -R br1an-c0des/paperclip --ref <branch>
+# Pull requests run it only when they come from another repository.
+#
+# Not on every branch push: a run costs about 105 job-minutes, and running on every push (60 runs,
+# about 6,400 job-minutes in 5 days) got GitHub to pause the repo's workflows on 2026-11-24
+# ("not currently being run ... due to the scale of GitHub Actions usage", BRA-210).
 name: Test
 
 on:
   push:
-    branches: ["**"]
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
@@ -258,7 +264,9 @@ jobs:
       # - push: the files changed between the branch's previous tip (`before`) and this commit;
       #   for a new branch (`before` all zeros) or a `before` that can't be fetched (a force push
       #   that GitHub has collected), the files changed since the merge base with main.
-      # - any other event (workflow_dispatch, a pull request from another repository): build.
+      # - workflow_dispatch: the files changed since the merge base with main (a branch's run before
+      #   merging); nothing for main itself, whose pushes already decided.
+      # - any other event (a pull request from another repository): build.
       # Anything unexpected also builds, so the gate can only cost minutes, never skip a build.
       - name: Decide whether to build the image
         id: paths
@@ -281,7 +289,10 @@ jobs:
             exit 0
           }
           trap 'decide true "Line $LINENO of the gate failed unexpectedly, so it builds."' ERR
-          [ "$EVENT" = push ] || decide true "A $EVENT run always builds it."
+          case "$EVENT" in
+            push | workflow_dispatch) ;;
+            *) decide true "A $EVENT run always builds it." ;;
+          esac
           work=$PWD
           # Each attempt starts from an empty repository, so a failed fetch leaves nothing behind.
           fetch() {
