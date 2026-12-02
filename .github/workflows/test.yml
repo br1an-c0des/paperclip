@@ -327,14 +327,23 @@ jobs:
           # What the two builds read beyond the source: their Dockerfiles and context rules, the
           # Compose file whose build section deploy.sh builds the second through, every package
           # manifest, the lockfile and what the install reads with it (workspace, .npmrc,
-          # patches/), the Node version, and this workflow. The rest of deploy/ (deploy.sh, its
-          # README and tests) reaches the image only through `COPY . .`, like any source file, and
-          # neither build reads it (scripts/__tests__/image-gate.test.mjs).
+          # patches/), the Node version, this workflow, and every path the Dockerfiles copy by
+          # name: the install's scripts, the Runner and eval kernel the image builds on its own,
+          # and the files around them. The rest of deploy/ (deploy.sh, its README and tests)
+          # reaches the image only through `COPY . .`, like any source file. A path copied by name
+          # and missing here fails scripts/__tests__/image-gate.test.mjs.
           hits=$(printf '%s\n' "$changed" | while IFS= read -r path; do
             case "$path" in
               Dockerfile | */Dockerfile | .dockerignore | deploy/docker-compose.yml \
                 | package.json | */package.json | pnpm-lock.yaml | pnpm-workspace.yaml \
-                | .npmrc | patches/* | .nvmrc | .github/workflows/test.yml)
+                | .npmrc | patches/* | .nvmrc | .github/workflows/test.yml \
+                | tsconfig.base.json | docker/tailscale.LICENSE | scripts/docker-entrypoint.sh \
+                | scripts/link-plugin-dev-sdk.mjs | scripts/create-provider-pack-archive.mjs \
+                | scripts/runner-image-identity.mjs | scripts/runner-image-layout.mjs \
+                | packages/paperclip-runner/* | packages/paperclip-eval-kernel/* \
+                | packages/shared/src/provider-failure.generated.ts \
+                | server/scripts/install-copilot-assets.mjs \
+                | server/src/services/copilot-connection-probe.ts)
                 echo "$path" ;;
             esac
           done)
