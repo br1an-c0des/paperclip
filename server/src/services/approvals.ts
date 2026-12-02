@@ -5,8 +5,8 @@ import { notifyHireApproved } from "./hire-hook.js";
 
 import { and, asc, eq, inArray, sql, type SQL } from "drizzle-orm";
 import type { Db } from "@paperclipai/db";
-import { approvalComments, approvals } from "@paperclipai/db";
-import { unprocessable } from "../errors.js";
+import { approvalComments, approvals, budgetIncidents } from "@paperclipai/db";
+import { conflict, unprocessable } from "../errors.js";
 import { redactCurrentUserText } from "../log-redaction.js";
 import { createAgentLifecycle } from "./agent-lifecycle.js";
 
@@ -243,8 +243,28 @@ export function approvalService(db: Db) {
     };
   }
 
+  /**
+   * A budget stop is decided by resolving its budget incident, which raises the limit (and resumes
+   * the scope) or keeps it paused, and settles this approval itself. Deciding the approval here
+   * would carry no new limit and leave the incident open and the work paused (bug 34), so it's
+   * refused with the endpoint to use instead.
+   */
+  async function refuseBudgetOverride(approval: Awaited<ReturnType<typeof getExistingApproval>>, status: "approved" | "rejected"): Promise<never> {
+    const [incident] = await db.select({ id: budgetIncidents.id }).from(budgetIncidents)
+      .where(and(eq(budgetIncidents.companyId, approval.companyId), eq(budgetIncidents.approvalId, approval.id)));
+    const resolvePath = `POST /api/companies/${approval.companyId}/budget-incidents/${incident?.id ?? "{incidentId}"}/resolve`;
+    const remediation = incident
+      ? `Resolve the budget incident instead: ${resolvePath}, with action "raise_budget_and_resume" and a new limit, or "keep_paused".`
+      : `Resolve its budget incident instead (${resolvePath}); this approval has no incident linked to it.`;
+    throw conflict(
+      `A budget override approval can't be ${status} directly: it carries no new limit, so the budget incident would stay open and the work paused. ${remediation}`,
+      { code: "budget_override_decided_by_incident", remediation, ...(incident ? { incidentId: incident.id } : {}) },
+    );
+  }
+
   async function decide(id: string, status: "approved" | "rejected", userId: string, note?: string | null, options: ApproveOptions = {}) {
     const approval = await getExistingApproval(id);
+    if (approval.type === "budget_override_required") await refuseBudgetOverride(approval, status);
     if (options.alwaysAllow && approval.type !== "permission_request") {
       throw unprocessable("alwaysAllow applies only to permission requests");
     }

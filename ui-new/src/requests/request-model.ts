@@ -646,7 +646,7 @@ export function requestFromApproval(approval: Approval, ctx: RequestContext): Re
   const hire = approval.type === "hire_agent";
   const name = text(payload.name) ?? "the agent";
   const next = budget
-    ? "Approving here doesn't lift the pause. Raise the limit or keep it paused from the budget controls."
+    ? "Decide it from the budget controls: raise the limit and resume, or keep it paused."
     : hire
       ? `Approving activates ${name}. It can then be assigned work.`
       : `Your decision goes to ${asker}.`;
