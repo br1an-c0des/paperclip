@@ -90,8 +90,8 @@ Agents start cold, so the brief carries everything. Include:
 1. Check the branch is based on `main` and stays inside its files.
 2. Review the diff, and run `corepack pnpm test:quick` from its worktree (plus
    `corepack pnpm --filter @paperclipai/ui-new typecheck` and `test` for UI work).
-3. Run the local checks on the branch's final commit (CLAUDE.md, "Tests": GitHub Actions is off,
-   so they're the gate before `main`). Failures go back to the agent, on the branch. A branch that
+3. Run the local checks on the branch's final commit (CLAUDE.md, "Tests": they're the gate before
+   `main`). Failures go back to the agent, on the branch. A branch that
    changes the run lifecycle, heartbeat, workspaces or recovery also gets the extended files that
    cover its change run once. Read it; send back only failures that are about the branch's change.
 4. When it's clean and the checks pass, merge into `main` with `--no-ff` and a message like

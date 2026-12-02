@@ -6,6 +6,13 @@ soft fork that built a new board UI in SolidJS (`ui-new/`) while merging upstrea
 few days, without changing upstream's server. On 2026-11-17 it stopped merging upstream and became
 its own codebase ([fork/hard-fork-plan.md](fork/hard-fork-plan.md)).
 
+On 2026-12-02 the repository left upstream's fork network on GitHub: it's a standalone repository
+now, not a fork. GitHub had paused its workflows from 2026-11-24 for the volume of Actions runs, a
+throttle it applies to forks; CI is back since, at lower volume (CLAUDE.md, "Tests";
+[BRA-210](/BRA/issues/BRA-210)). In a clone with the `upstream` remote, `gh` may still pick
+`paperclipai/paperclip`: pass `-R br1an-c0des/paperclip`, or run
+[fork/setup-clone.sh](fork/setup-clone.sh), which sets `gh`'s default repository.
+
 ## The freeze
 
 - **Freeze point:** upstream `79c8cf8b6` (tag `upstream-freeze`), merged in the
@@ -29,10 +36,10 @@ its own codebase ([fork/hard-fork-plan.md](fork/hard-fork-plan.md)).
 | Branch | Rule |
 | --- | --- |
 | `main` | Our codebase, GitHub's default branch. Feature branches merge into it with `--no-ff`. Don't rebase it. |
-| `master` | A local mirror of `upstream/master`, so the upstream watch can compare. Only fast-forwards (`git sync-master`); never committed to, never merged into `main`, and since 2026-11-19 never pushed: on `origin` its upstream workflows would run in the fork. `origin`'s `master` was deleted the same day. |
+| `master` | A local mirror of `upstream/master`, so the upstream watch can compare. Only fast-forwards (`git sync-master`); never committed to, never merged into `main`, and since 2026-11-19 never pushed: on `origin` its upstream workflows would run here. `origin`'s `master` was deleted the same day. |
 | `new-ui` (on origin) | Frozen pointer at the branch point, from before the rename. Don't push to it. |
 | `upstream-watch/<date>` | Short-lived: cherry-picks chosen in a watch, merged into `main` after approval. |
-| `fix/*` | The three open upstream pull requests above. No new ones. |
+| `fix/*` | The three open upstream pull requests above, still open after the repository left the fork network. No new ones. |
 
 Setting up a fresh clone (the alias and remotes live in `.git/config`, so they're per-clone):
 [fork/setup-clone.sh](fork/setup-clone.sh).

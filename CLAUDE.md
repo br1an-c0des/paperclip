@@ -52,8 +52,8 @@ set up for one person running Claude agents.
   (`paperclip-core:<commit>`) and swaps `ui-new` in, so every change on `main` reaches server1 at
   its next deploy. The core image doesn't build `ui-new`; `deploy/Dockerfile` builds it and puts it
   in `ui-new/dist`, where the server serves it from. It deploys only a commit whose CI run passed
-  (`--skip-ci` overrides, `--wait-ci` waits); while GitHub Actions is off (below), deploy with
-  `--skip-ci` once the local checks have passed. It checks `/api/health` afterwards, and
+  (`--skip-ci` overrides, `--wait-ci` waits); every push to `main` gets a Test run on GitHub
+  (below). It checks `/api/health` afterwards, and
   `deploy.sh --rollback` puts the previous image back when no migration ran
   ([deploy/README.md](deploy/README.md#updating)).
 - `pnpm` isn't installed globally on this machine; use `corepack pnpm`.
@@ -91,17 +91,25 @@ The suite runs in tiers through `scripts/test.mjs`. Only the **core** tier gates
   - **Core** (`corepack pnpm test`, ~365 files, about 3½ min locally): every test file that isn't
     opt-in or listed in `scripts/test-extended.txt`.
   - **Extended** (`corepack pnpm test:extended`, ~1,100 files): upstream's slower and flakier
-    integration tests. On demand, locally, while Actions is off (it ran nightly on `main`,
-    `.github/workflows/extended-nightly.yml`); it gates nothing.
+    integration tests. Weekly on GitHub (`main`, Mondays 05:17 UTC,
+    `.github/workflows/extended-nightly.yml`), and on demand on a branch:
+    `gh workflow run extended-nightly.yml -R br1an-c0des/paperclip --ref <branch>`. It gates nothing.
   - **Opt-in** (`corepack pnpm test:optin`): dormant halves, the Runner, other adapters, the CLI,
-    plugins, chat channels. On demand only.
+    plugins, chat channels. On demand only (on GitHub: `gh workflow run optin.yml …`).
 - **Before pushing:** `corepack pnpm test:quick` runs the core tests your change touches since its
   merge base with `main` (`--changed <ref>` for another base). The pre-push hook runs it after a
   typecheck of the packages the push changed. `ui-new` has its own `typecheck` and `test` (Common
   commands).
-- **GitHub Actions is off** (since 2026-11-24: the account's runner minutes ran out). The workflows
-  stay in `.github/workflows/` but nothing runs on push. Until it's back, **the local checks are
-  CI**: the same steps `test.yml` ran on every push, run on the branch before it merges.
+- **CI on GitHub** (`test.yml`, back since 2026-12-02) runs the local checks' steps, plus the Docker
+  image build when a commit changes what the image is built from. It runs on every push to `main`,
+  and on a branch only when started by hand:
+  `gh workflow run test.yml -R br1an-c0des/paperclip --ref <branch>`.
+  - **Start a branch's run once,** on its final commit, not on every push. Running on every push
+    (about 6,400 job-minutes in 5 days) got GitHub to pause the repo's workflows from 2026-11-24
+    until 2026-12-02 ([BRA-210](/BRA/issues/BRA-210)).
+  - **If no run appears** for a push to `main`, look for a pause banner on the repo's Actions tab
+    (`deploy.sh --wait-ci` says the same after 5 minutes). Until runs come back, the local checks
+    are CI.
 - **The local checks** (`test.yml`'s jobs, in order; about 10 min, under the machine lock for core):
   1. `corepack pnpm typecheck` (the whole workspace) and `corepack pnpm test:runner` (the CI
      scripts' own tests);
@@ -111,7 +119,8 @@ The suite runs in tiers through `scripts/test.mjs`. Only the **core** tier gates
   The Docker image build (`test.yml`'s `image` job) is on demand: `deploy.sh` builds the image
   anyway, so a broken Dockerfile shows at the next deploy.
 - **Before merging into `main`:** the local checks pass on the branch's final commit. Fix a failure
-  on the branch, not on `main`. For a branch that changes the run lifecycle, heartbeat, workspaces
+  on the branch, not on `main`. Whether a green GitHub run on that commit can replace them is open,
+  in [BRA-210](/BRA/issues/BRA-210)'s plan; until it's decided, the local checks are the gate. For a branch that changes the run lifecycle, heartbeat, workspaces
   or recovery, also run the extended files that cover what it changed (or the whole extended tier
   under the lock) once. Read the result; don't chase it.
 - **A red extended run:** about ten minutes.
@@ -120,8 +129,7 @@ The suite runs in tiers through `scripts/test.mjs`. Only the **core** tier gates
   - **A test problem** (timing, load, a leak, drift): move the file to opt-in with a one-line reason,
     or delete it. Don't investigate it unless it covers code you're changing.
   - **No bug task** for test-only problems in extended or opt-in.
-  - `deploy.sh` warns when the latest nightly run is red, but deploys anyway (it reads the last
-    nightly run on GitHub, which is old while Actions is off).
+  - `deploy.sh` warns when `main`'s latest weekly run is red, but deploys anyway.
 - **Core stays deterministic:** a core flake gets fixed the same day or moves to extended, and a file
   that flakes twice is out. A core file over 15 s needs a reason.
 - **Opt-in tests** get fixed only when that area is being woken up.
@@ -175,7 +183,7 @@ corepack pnpm --filter @paperclipai/ui-new typecheck
 corepack pnpm --filter @paperclipai/ui-new test
 corepack pnpm --filter @paperclipai/ui-new test:e2e   # Playwright smoke suite, mocked API (E2E_LIVE=1: read-only against :3100)
 corepack pnpm --filter @paperclipai/plugin-sdk build # after install, a cherry-pick, or in a fresh worktree; else the server dies with "does not provide an export named …"
-ssh server1 'cd ~/deployments/paperclip/repo && git pull --ff-only && deploy/deploy.sh --skip-ci'   # deploy main to server1 (the real instance), once the local checks pass (Actions is off)
+ssh server1 'cd ~/deployments/paperclip/repo && git pull --ff-only && deploy/deploy.sh --wait-ci'   # deploy main to server1 (the real instance): waits for main's Test run on GitHub, stops unless it's green
 ```
 
 To review upstream, run `/upstream-watch`: it lists upstream's new commits since the last review,
