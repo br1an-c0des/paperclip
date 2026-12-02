@@ -98,8 +98,10 @@ The suite runs in tiers through `scripts/test.mjs`. Only the **core** tier gates
     plugins, chat channels. On demand only (on GitHub: `gh workflow run optin.yml …`).
 - **Before pushing:** `corepack pnpm test:quick` runs the core tests your change touches since its
   merge base with `main` (`--changed <ref>` for another base). The pre-push hook runs it after a
-  typecheck of the packages the push changed. `ui-new` has its own `typecheck` and `test` (Common
-  commands).
+  typecheck of the packages the push changed, never the whole workspace (about 6.5 GB and the
+  Runner's `cargo check`), which every Test run on GitHub typechecks. A change to a root
+  `package.json`, the lockfile or a root `tsconfig*.json` gets a note saying so. `ui-new` has its
+  own `typecheck` and `test` (Common commands).
 - **Particular files:** `corepack pnpm test:file <file or directory>… [-- <vitest args>]`, not bare
   `vitest run`: it runs them through `scripts/test.mjs`, under the lock and the worker cap, whatever
   their tier. Paths are relative to where you run it.
@@ -117,23 +119,41 @@ The suite runs in tiers through `scripts/test.mjs`. Only the **core** tier gates
   - **Start a branch's run once,** on its final commit, not on every push. Running on every push
     (about 6,400 job-minutes in 5 days) got GitHub to pause the repo's workflows from 2026-11-24
     until 2026-12-02 ([BRA-210](/BRA/issues/BRA-210)).
-  - **If no run appears** for a push to `main`, look for a pause banner on the repo's Actions tab
-    (`deploy.sh --wait-ci` says the same after 5 minutes). Until runs come back, the local checks
-    are CI.
-- **The local checks** (`test.yml`'s jobs, in order; about 10 min, under the machine lock for core):
+  - **If no run appears** within 5 minutes (of a push to `main`, or of starting one on a branch),
+    look for a pause banner on the repo's Actions tab (`deploy.sh --wait-ci` says the same after 5
+    minutes). Until runs come back, the local checks are the gate (below).
+- **Before merging into `main`** ([BRA-216](/BRA/issues/BRA-216)):
+  1. review the diff;
+  2. `corepack pnpm test:quick` on the branch (the pre-push hook runs it when the branch is pushed);
+  3. a green Test run on GitHub on the branch's **final** commit, started once. Push the branch, then:
+
+     ```bash
+     gh workflow run test.yml -R br1an-c0des/paperclip --ref <branch>
+     gh run list -R br1an-c0des/paperclip -w test.yml -b <branch> -L 1 --json databaseId,headSha,status
+     gh run watch <databaseId> -R br1an-c0des/paperclip --exit-status   # about 11 min; run it in the background
+     ```
+
+     The run's `headSha` must be the branch's head (`git rev-parse <branch>`). A commit added after
+     the run needs a new one, so start it only when the branch is done.
+
+  No full local checks per branch. Fix a failure on the branch, not on `main`
+  (`gh run view <id> -R br1an-c0des/paperclip --log-failed`). For a branch that changes the run
+  lifecycle, heartbeat, workspaces or recovery, also run the extended tier once on GitHub
+  (`gh workflow run extended-nightly.yml -R br1an-c0des/paperclip --ref <branch>`). Read the
+  result; don't chase it.
+- **When GitHub can't run** (no run within 5 minutes, a pause, an outage), the local checks are the
+  merge gate again, on the branch's final commit, under the machine lock. Say in the merge's task
+  which gate the branch passed.
+- **The local checks** (`test.yml`'s jobs, in order; about 10 min, under the machine lock): the
+  fallback gate, and how to reproduce a red run locally.
   1. `corepack pnpm typecheck` (the whole workspace) and `corepack pnpm test:runner` (the CI
      scripts' own tests);
   2. `corepack pnpm --filter @paperclipai/ui-new test`, then `build`, then `test:e2e`;
   3. `corepack pnpm test` (core, all shards in one run).
 
-  The Docker image build (`test.yml`'s `image` job) is on demand: `deploy.sh` builds the image
-  anyway, so a broken Dockerfile shows at the next deploy.
-- **Before merging into `main`:** the local checks pass on the branch's final commit. Fix a failure
-  on the branch, not on `main`. Whether a green GitHub run on that commit can replace them is open,
-  in [BRA-210](/BRA/issues/BRA-210)'s plan; until it's decided, the local checks are the gate. For
-  a branch that changes the run lifecycle, heartbeat, workspaces or recovery, also run the extended
-  files that cover what it changed (or the whole extended tier under the lock) once. Read the
-  result; don't chase it.
+  The Docker image build (`test.yml`'s `image` job) runs on GitHub only when a commit changes what
+  the image is built from; locally it's on demand: `deploy.sh` builds the image anyway, so a broken
+  Dockerfile shows at the next deploy.
 - **A red extended run:** about ten minutes.
   - **A product bug:** fix it, and delete the file's line from `scripts/test-extended.txt` so core
     runs it.

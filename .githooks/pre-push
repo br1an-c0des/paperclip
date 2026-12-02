@@ -1,8 +1,8 @@
 #!/bin/sh
-# Runs the fork's pre-push checks (scripts/pre-push.mjs: workspace typecheck, then test:quick on
-# the pushed range). Install with `corepack pnpm hooks:install`; bypass with `git push --no-verify`
-# or PAPERCLIP_SKIP_PREPUSH=1. git passes the remote's name and url as arguments and the pushed
-# refs on stdin; both go straight through.
+# Runs the fork's pre-push checks (scripts/pre-push.mjs: a typecheck of the packages the push
+# changes, then test:quick on the pushed range). Install with `corepack pnpm hooks:install`; bypass
+# with `git push --no-verify` or PAPERCLIP_SKIP_PREPUSH=1. git passes the remote's name and url as
+# arguments and the pushed refs on stdin; both go straight through.
 # Next to this file when it runs from .githooks; else (copied into .git/hooks) from the top of the
 # working tree, where git runs hooks.
 script="$(dirname "$0")/../scripts/pre-push.mjs"

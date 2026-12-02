@@ -5,11 +5,14 @@
 //
 // Before a push it runs, in order, stopping at the first failure:
 //   1. A typecheck of the packages the pushed range changes and the packages that depend on them:
-//      `corepack pnpm -r --filter "...[<base>]" typecheck`. The whole workspace (`corepack pnpm
-//      typecheck`, ~6.5 GB and the Runner's `cargo check`) only when a root file every package
-//      reads changes (package.json, pnpm-lock.yaml, pnpm-workspace.yaml, tsconfig*.json) or a range
-//      has no base. CI typechecks the whole workspace on every push either way.
+//      `corepack pnpm -r --filter "...[<base>]" typecheck`. Never the whole workspace (`corepack
+//      pnpm typecheck`, ~6.5 GB and the Runner's `cargo check`): every Test run on GitHub
+//      typechecks the whole workspace, and a green run on a branch's final commit is the merge gate
+//      (BRA-216). When a root file every package reads changes (package.json, pnpm-lock.yaml,
+//      pnpm-workspace.yaml, tsconfig*.json), the hook says the local typecheck doesn't cover it.
 //   2. `node scripts/test.mjs --tier quick --changed <base>`: the tests the pushed range touches.
+// A range with no base (no main or origin/main shares its history) can't be narrowed, so it gets
+// neither check, with a warning.
 // The base is where the pushed range starts, worked out per ref from git's pre-push input:
 //   - a deletion is skipped;
 //   - a new remote ref starts at its merge base with `main` (else `origin/main`);
@@ -76,10 +79,11 @@ export function isMarkdown(file) {
   return /\.md$/i.test(file);
 }
 
-/** Root files every package's typecheck reads: a change to one typechecks the whole workspace. */
+/** Root files every package's typecheck reads. The changed-package typecheck doesn't cover a
+ *  change to one (no package changed), so the hook names them; CI typechecks the whole workspace. */
 const wholeWorkspaceFiles = /^(?:package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|tsconfig[^/]*\.json)$/;
-export function needsWholeTypecheck(files) {
-  return files.some((file) => wholeWorkspaceFiles.test(file));
+export function rootFilesEveryPackageReads(files) {
+  return files.filter((file) => wholeWorkspaceFiles.test(file));
 }
 
 export function bypassRequested(env) {
@@ -170,14 +174,21 @@ export function planPush(updates, repo, env) {
     plan.warnings.push(`The working tree has uncommitted changes to tracked files (${listed}). `
       + `The checks test the working tree as it is, those changes included, not exactly the pushed commit ${short(head)}.`);
   }
-  const bases = [...new Set(atHead.map((range) => range.base).filter(Boolean))];
-  const whole = atHead.some((range) => !range.base || needsWholeTypecheck(range.changed ?? []));
-  plan.checks.push({ name: "typecheck", command: "corepack", args: whole ? ["pnpm", "typecheck"]
-    : ["pnpm", "-r", ...bases.flatMap((base) => ["--filter", `...[${base}]`]), "typecheck"] });
   for (const range of atHead.filter((item) => !item.base)) {
     plan.warnings.push(`No base for ${range.ref}: neither main nor origin/main shares history with it, `
-      + "so test:quick can't tell what changed. Running the typecheck only.");
+      + "so the hook can't tell what changed and checks nothing for it. The Test run on GitHub "
+      + "typechecks the whole workspace and runs the core tier.");
   }
+  const bases = [...new Set(atHead.map((range) => range.base).filter(Boolean))];
+  if (bases.length === 0) return plan;
+  const rootFiles = [...new Set(atHead.flatMap((range) => rootFilesEveryPackageReads(range.changed ?? [])))];
+  if (rootFiles.length > 0) {
+    plan.notes.push(`${rootFiles.join(", ")} changed: every package reads ${rootFiles.length === 1 ? "it" : "them"}, `
+      + "but the hook typechecks only the packages the push changes. The Test run on GitHub typechecks "
+      + "the whole workspace; locally, `corepack pnpm typecheck` does.");
+  }
+  plan.checks.push({ name: "typecheck", command: "corepack",
+    args: ["pnpm", "-r", ...bases.flatMap((base) => ["--filter", `...[${base}]`]), "typecheck"] });
   for (const base of bases) {
     plan.checks.push({ name: "test:quick", command: process.execPath, args: ["scripts/test.mjs", "--tier", "quick", "--changed", base] });
   }

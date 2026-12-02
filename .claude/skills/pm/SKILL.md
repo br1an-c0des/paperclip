@@ -77,10 +77,10 @@ Agents start cold, so the brief carries everything. Include:
    alone.
 4. **Tests:** run `corepack pnpm test:quick` before finishing, plus the specific files it changed
    or added with `corepack pnpm test:file <paths…>` (never bare `vitest run`). Don't run the whole
-   core tier unless asked (the manager runs the local checks before merging), and never extended
-   or opt-in unless asked. Every test command takes the machine lock itself and may wait for
-   another agent's run: give it a long timeout (or run it in the background) instead of retrying or
-   starting a second one, and don't add `flock`. A change that reaches into opt-in areas (dormant
+   core tier unless asked (the manager starts the branch's Test run on GitHub before merging), and
+   never extended or opt-in unless asked. Every test command takes the machine lock itself and may
+   wait for another agent's run: give it a long timeout (or run it in the background) instead of
+   retrying or starting a second one, and don't add `flock`. A change that reaches into opt-in areas (dormant
    halves, the Runner, other adapters, plugins, chat channels) runs those files too.
 5. **Finish:** commit on its branch with clear messages; don't push, don't merge, don't edit the
    shared docs.
@@ -92,11 +92,20 @@ Agents start cold, so the brief carries everything. Include:
 1. Check the branch is based on `main` and stays inside its files.
 2. Review the diff, and run `corepack pnpm test:quick` from its worktree (plus
    `corepack pnpm --filter @paperclipai/ui-new typecheck` and `test` for UI work).
-3. Run the local checks on the branch's final commit (CLAUDE.md, "Tests": they're the gate before
-   `main`). Failures go back to the agent, on the branch. A branch that
-   changes the run lifecycle, heartbeat, workspaces or recovery also gets the extended files that
-   cover its change run once. Read it; send back only failures that are about the branch's change.
-4. When it's clean and the checks pass, merge into `main` with `--no-ff` and a message like
+3. When the branch is final, push it (the pre-push hook typechecks what it changed and runs
+   `test:quick`) and start its Test run on GitHub, once:
+   `gh workflow run test.yml -R br1an-c0des/paperclip --ref <branch>`. Check the run is on the
+   branch's head (`gh run list -R br1an-c0des/paperclip -w test.yml -b <branch> -L 1 --json databaseId,headSha,status`)
+   and wait for it in the background (`gh run watch <id> -R br1an-c0des/paperclip --exit-status`,
+   about 11 min). A green run on the final commit is the gate before `main` (CLAUDE.md, "Tests");
+   no full local checks. Failures go back to the agent, on the branch, with
+   `gh run view <id> -R br1an-c0des/paperclip --log-failed`; a fix means a new final commit and one
+   new run. A branch that changes the run lifecycle, heartbeat, workspaces or recovery also gets
+   one extended run on GitHub (`gh workflow run extended-nightly.yml -R br1an-c0des/paperclip --ref <branch>`).
+   Read it; send back only failures that are about the branch's change.
+   - **No run within 5 minutes** (GitHub paused or down): run the local checks on the final commit
+     instead (CLAUDE.md, "Tests"); they take the machine lock themselves. Say which gate it passed.
+4. When it's clean and the run is green, merge into `main` with `--no-ff` and a message like
    `Merge the run modal (M2, boards 16-18)`.
 5. Record it: capability statuses and notes, new API gaps in `decisions.md`, milestone progress in
    the build plan. Commit those as one docs commit.
