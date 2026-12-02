@@ -87,6 +87,15 @@ The suite runs in tiers through `scripts/test.mjs`. Only the **core** tier gates
 ([doc/test-infrastructure.md](doc/test-infrastructure.md#test-tiers),
 [fork/test-core-proposal.md](fork/test-core-proposal.md), adopted 2026-11-23).
 
+- **Where it's written up:**
+  - **This section is the rulebook.**
+  - **For people:** the guide is the
+    [`testing-and-ci` document on BRA-210](/BRA/issues/BRA-210#document-testing-and-ci) in server1's
+    Paperclip. It covers what runs when, who does what, the merge process, and what to do when
+    something is red.
+  - **For agents:** the `testing-and-ci` company skill gives the same workflow as steps.
+  - **Keeping them in step:** a change to these rules updates the guide and the skill too (Margaret
+    owns both).
 - **Tiers:**
   - **Core** (`corepack pnpm test`, ~365 files, about 3½ min locally): every test file that isn't
     opt-in or listed in `scripts/test-extended.txt`.
@@ -100,8 +109,10 @@ The suite runs in tiers through `scripts/test.mjs`. Only the **core** tier gates
   merge base with `main` (`--changed <ref>` for another base). The pre-push hook runs it after a
   typecheck of the packages the push changed, never the whole workspace (about 6.5 GB and the
   Runner's `cargo check`), which every Test run on GitHub typechecks. A change to a root
-  `package.json`, the lockfile or a root `tsconfig*.json` gets a note saying so. `ui-new` has its
-  own `typecheck` and `test` (Common commands).
+  `package.json`, the lockfile or a root `tsconfig*.json` gets a note saying so. The hook is on
+  only in a clone that ran `corepack pnpm hooks:install`; agents' worktrees on server1 don't have
+  it, so agents run `test:quick` themselves before handing work in. `ui-new` has its own
+  `typecheck` and `test` (Common commands).
 - **Particular files:** `corepack pnpm test:file <file or directory>… [-- <vitest args>]`, not bare
   `vitest run`: it runs them through `scripts/test.mjs`, under the lock and the worker cap, whatever
   their tier. Paths are relative to where you run it.
@@ -190,6 +201,7 @@ The suite runs in tiers through `scripts/test.mjs`. Only the **core** tier gates
 | [fork/claude-local-run.md](fork/claude-local-run.md) | One `claude_local` run from wake to finish (CLI and ACP engines), with file references and the change points for hard-fork steps 4 and 5. |
 | [FORK-PATCHES.md](FORK-PATCHES.md) | Retired: since the deployment builds from source there are no patches; history in git. |
 | [fork/upstream-fixes.md](fork/upstream-fixes.md) | **Frozen 2026-12-01.** The fork's bug list until then (bugs 1–121): what's wrong, where, the likely fix. Open entries link their Paperclip tasks. |
+| [Testing and CI/CD: how it works](/BRA/issues/BRA-210#document-testing-and-ci) | The plain-language guide to testing, the merge gate, failures and deploys, for everyone in the company (a document on BRA-210 in server1's Paperclip). The rules are in [Tests](#tests). |
 | [fork/test-suite-audit.md](fork/test-suite-audit.md) | Step 3a: what the full test suite cost (~6 h serial), where the time went, and the fixes to try. Results in [fork/step-3a-plan.md](fork/step-3a-plan.md). |
 | [.claude/skills/upstream-watch/SKILL.md](.claude/skills/upstream-watch/SKILL.md) | The weekly upstream review: list what's new, triage, cherry-pick what you choose. Ledger in [fork/upstream-watch.md](fork/upstream-watch.md); older sync reports in `fork/sync-reports/`. |
 | [.claude/skills/pm/SKILL.md](.claude/skills/pm/SKILL.md) | Project-manager mode (`/pm`): plan and review, delegate building to 3–5 agents, propose each one first. |
