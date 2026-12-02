@@ -145,6 +145,9 @@ The suite runs in tiers through `scripts/test.mjs`. Only the **core** tier gates
   image build when a commit changes what the image is built from. It runs on every push to `main`,
   and on a branch only when started by hand:
   `gh workflow run test.yml -R br1an-c0des/paperclip --ref <branch>`.
+  - **A docs-only push to `main`** (`scripts/docs-only.mjs`) on top of a commit whose Test run
+    passed skips the typecheck, ui-new and core jobs, so its run is green in about a minute
+    ([BRA-226](/BRA/issues/BRA-226)). On a red, running or missing run underneath, it runs in full.
   - **Start a branch's run once,** on its final commit, not on every push. Running on every push
     (about 6,400 job-minutes in 5 days) got GitHub to pause the repo's workflows from 2026-11-24
     until 2026-12-02 ([BRA-210](/BRA/issues/BRA-210)).

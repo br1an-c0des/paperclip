@@ -9,6 +9,11 @@
 #   gh workflow run test.yml -R br1an-c0des/paperclip --ref <branch>
 # Pull requests run it only when they come from another repository.
 #
+# A push to main that changes only docs (scripts/docs-only.mjs) skips the typecheck, ui-new and core
+# jobs, but only on top of a commit whose own Test run passed, so a docs push can't make red code
+# deployable (BRA-226; the changes job decides and says why on the run's page). A run started by
+# hand always runs in full.
+#
 # Not on every branch push: a run costs about 27 job-minutes (about 37 when it builds the image),
 # and running on every push (60 runs, about 6,400 job-minutes in 5 days, when a run took the whole
 # suite in 10 shards) got GitHub to pause the repo's workflows on 2026-11-24 ("not currently being
@@ -40,7 +45,13 @@ env:
 jobs:
   typecheck:
     name: Typecheck and CI script tests
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    # Skipped for a docs-only push to main on a green commit (the changes job). !cancelled() keeps
+    # them running if the changes job itself fails.
+    needs: changes
+    if: >-
+      ${{ !cancelled()
+      && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository)
+      && needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -91,7 +102,13 @@ jobs:
   # an earlier one failed, so one run shows them all.
   ui-new:
     name: ui-new unit tests, build and e2e
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    # Skipped for a docs-only push to main on a green commit (the changes job). !cancelled() keeps
+    # them running if the changes job itself fails.
+    needs: changes
+    if: >-
+      ${{ !cancelled()
+      && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository)
+      && needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -166,7 +183,13 @@ jobs:
 
   core:
     name: Core tier, shard ${{ matrix.shard }}/${{ matrix.count }}
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    # Skipped for a docs-only push to main on a green commit (the changes job). !cancelled() keeps
+    # them running if the changes job itself fails.
+    needs: changes
+    if: >-
+      ${{ !cancelled()
+      && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository)
+      && needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -250,16 +273,24 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  # Whether this run builds the Docker image: when the push changed what the image is built from.
-  # The gate is a job, not workflow-level `paths`, because deploy.sh needs a green run for every
-  # commit; a skipped job inside a green run is fine (it ignores skipped jobs).
+  # What this run does, from what the push changed: whether it builds the Docker image (when the
+  # push changed what the image is built from), and whether it skips the typecheck, ui-new and core
+  # jobs (a docs-only push to main on top of a green commit, BRA-226). The gates are a job, not
+  # workflow-level `paths`, because deploy.sh needs a green run for every commit; a skipped job
+  # inside a green run is fine (it ignores skipped jobs).
   changes:
     name: What the push changed
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # The docs-only gate reads the Test runs of the push's previous tip (actions: read, with the
+    # run's own GITHUB_TOKEN). Job permissions replace the workflow's, so contents: read is repeated.
+    permissions:
+      contents: read
+      actions: read
     outputs:
       image: ${{ steps.paths.outputs.image }}
+      docs_only: ${{ steps.docs.outputs.docs_only }}
     steps:
       # Plain git with a blobless fetch, so no checkout: it needs commits and trees, not files.
       # - push: the files changed between the branch's previous tip (`before`) and this commit;
@@ -355,6 +386,95 @@ jobs:
               "Image inputs among them ($count): $listed"
           fi
           decide false "Compared with $since, $(files "$total") changed, none of them an image input."
+
+      # Whether the typecheck, ui-new and core jobs can be skipped: only for a push to main whose
+      # every change since the previous tip (`before`) is docs, as scripts/docs-only.mjs defines
+      # them, and whose `before` has a Test run that concluded success. That last condition keeps a
+      # docs push from laundering a red commit: deploy.sh deploys a commit whose own run passed, so
+      # a skipped-but-green run stands for the code under it, which must have passed already.
+      # - The predicate is `before`'s own scripts/docs-only.mjs, the one its green run tested, run
+      #   with the runner's node on a blobless, shallow fetch of the two commits (--since: there's
+      #   no history for a merge base).
+      # - The run checked is the newest Test run for `before`, as deploy.sh picks one for a commit:
+      #   red, cancelled, still running or missing all run everything.
+      # - Any other event (a manual run on a branch or on main, a pull request) runs everything.
+      # Anything unexpected also runs everything, so the gate can only cost minutes, never skip a test.
+      - name: Decide whether to skip the tests
+        id: docs
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          BEFORE: ${{ github.event.before }}
+          SHA: ${{ github.sha }}
+          REPO: ${{ github.repository }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}.git
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # decide true|false <reason...>: sets the output, writes the reason to the run summary.
+          decide() {
+            local skip=$1
+            shift
+            echo "docs_only=$skip" >> "$GITHUB_OUTPUT"
+            local heading="run in full"
+            [ "$skip" = true ] && heading="typecheck, ui-new and core skipped (docs only, on a green commit)"
+            printf '### Tests: %s\n\n%s\n' "$heading" "$*" >> "$GITHUB_STEP_SUMMARY"
+            echo "docs_only=$skip: $*"
+            exit 0
+          }
+          trap 'decide false "Line $LINENO of the docs-only gate failed unexpectedly, so they run."' ERR
+          if [ "$EVENT" != push ] || [ "$REF" != refs/heads/main ]; then
+            decide false "A $EVENT run on $REF runs them: only a push to main can skip them."
+          fi
+          if [ -z "$BEFORE" ] || [ "$BEFORE" = 0000000000000000000000000000000000000000 ]; then
+            decide false "The push has no previous tip to compare with, so they run."
+          fi
+          work=$PWD
+          rm -rf docs-repo && git init -q docs-repo && cd docs-repo
+          git remote add origin "$REPO_URL"
+          if ! git fetch -q --no-tags --filter=blob:none --depth=1 origin "$BEFORE" "$SHA"; then
+            decide false "The previous tip (${BEFORE:0:10}) couldn't be fetched, so they run."
+          fi
+          if ! git show "$BEFORE:scripts/docs-only.mjs" > "$work/docs-only.mjs"; then
+            decide false "The previous tip (${BEFORE:0:10}) has no scripts/docs-only.mjs, so they run."
+          fi
+          # Exit 0: docs-only; 1: not; anything else: it failed.
+          if verdict=$(node "$work/docs-only.mjs" --since "$BEFORE" "$SHA" 2>&1); then
+            code=0
+          else
+            code=$?
+          fi
+          # Its first line, then its files (with why, when they aren't docs) as a list of at most 10.
+          headline=${verdict%%$'\n'*}
+          listed=$(printf '%s\n' "$verdict" | sed -n '2,11s/^  \([^:]*\)\(.*\)$/- `\1`\2/p')
+          more=$(( $(printf '%s\n' "$verdict" | grep -c '^  ' || true) - 10 ))
+          if [ "$more" -gt 0 ]; then listed+=$'\n'"- and $more more"; fi
+          case "$code" in
+            0) ;;
+            1) decide false "Compared with the previous tip (${BEFORE:0:10}), the push isn't docs-only," \
+                 "so they run. $headline"$'\n\n'"$listed" ;;
+            *) decide false "scripts/docs-only.mjs failed (exit $code), so they run: $verdict" ;;
+          esac
+          # The newest Test run for the previous tip: status, conclusion and address.
+          if ! run=$(gh api "repos/$REPO/actions/workflows/test.yml/runs?head_sha=$BEFORE&per_page=1" \
+              --jq '.workflow_runs[0] | select(.) | [.status, (.conclusion // "-"), .html_url] | join(" ")'); then
+            decide false "Couldn't read the previous tip's (${BEFORE:0:10}) Test runs, so they run."
+          fi
+          if [ -z "$run" ]; then
+            decide false "The push is docs-only, but the previous tip (${BEFORE:0:10}) has no Test run, so they run."
+          fi
+          read -r status conclusion url <<<"$run"
+          if [ "$status" != completed ]; then
+            decide false "The push is docs-only, but the previous tip's (${BEFORE:0:10}) Test run is" \
+              "still $status ($url), so they run."
+          fi
+          if [ "$conclusion" != success ]; then
+            decide false "The push is docs-only, but the previous tip's (${BEFORE:0:10}) Test run" \
+              "concluded $conclusion ($url), so they run."
+          fi
+          decide true "Compared with the previous tip (${BEFORE:0:10}), the push changes only docs," \
+            "and that commit's Test run passed ($url), so this run stands on it." \
+            "$headline"$'\n\n'"$listed"
 
   # The two builds deploy.sh makes, in the same order and with the same arguments: the core image
   # from the root Dockerfile (target production), then deploy/Dockerfile on top of it with ui-new.

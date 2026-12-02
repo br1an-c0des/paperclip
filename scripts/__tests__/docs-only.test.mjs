@@ -119,6 +119,13 @@ test("parseCliArgs: --base and one ref, main and HEAD by default", () => {
   assert.throws(() => parseCliArgs(["--base"]), /needs a ref/);
 });
 
+test("parseCliArgs: --since <commit>, not with --base", () => {
+  assert.deepEqual(parseCliArgs(["--since", "abc", "def"]), { base: "main", ref: "def", since: "abc" });
+  assert.deepEqual(parseCliArgs(["--since=abc"]), { base: "main", ref: "HEAD", since: "abc" });
+  assert.throws(() => parseCliArgs(["--since"]), /needs a commit/);
+  assert.throws(() => parseCliArgs(["--base", "main", "--since", "abc"]), /not both/);
+});
+
 function makeRepo() {
   const dir = mkdtempSync(path.join(os.tmpdir(), "docs-only-"));
   const run = (args) => {
@@ -191,6 +198,27 @@ test("CLI: a docs change adding a `pnpm paperclipai` line, an empty change and a
     assert.equal(result.code, 1);
     assert.match(result.out, /doc\/how\.md: adds a line server\/src\/__tests__\/cli-invocation-safety\.test\.ts can fail on/);
     assert.equal(cli(repo.dir, ["no-such-ref"]).code, 2);
+  } finally {
+    repo.cleanup();
+  }
+});
+
+test("CLI: --since compares with that commit directly, with no merge base", () => {
+  const repo = makeRepo();
+  try {
+    const first = spawnSync("git", ["rev-parse", "HEAD"], { cwd: repo.dir, encoding: "utf8" }).stdout.trim();
+    repo.commit("app.ts", "export const a = 2;\n");
+    const code = spawnSync("git", ["rev-parse", "HEAD"], { cwd: repo.dir, encoding: "utf8" }).stdout.trim();
+    repo.commit("fork/notes.md", "notes\n");
+    // On main itself: the merge base with main is HEAD, so --base finds nothing; --since sees the commits.
+    assert.equal(cli(repo.dir, []).code, 1);
+    const docs = cli(repo.dir, ["--since", code]);
+    assert.equal(docs.code, 0, docs.out + docs.err);
+    assert.match(docs.out, new RegExp(`^docs-only: 1 file changed in HEAD since ${code.slice(0, 10)}, `));
+    const both = cli(repo.dir, ["--since", first]);
+    assert.equal(both.code, 1);
+    assert.match(both.out, / {2}app\.ts: not Markdown/);
+    assert.equal(cli(repo.dir, ["--since", "no-such-commit"]).code, 2);
   } finally {
     repo.cleanup();
   }
