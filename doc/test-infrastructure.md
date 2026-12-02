@@ -44,9 +44,11 @@ branch push on 2026-12-02: that volume got GitHub to pause the repo's workflows
   tests on the run's page (`scripts/ci/summarize-reports.mjs`). Vitest's module cache is restored
   from `main`'s last run;
 - the Docker images `deploy.sh` builds (root `Dockerfile`, then `deploy/Dockerfile`), only when the
-  commit changes what they're built from (a `Dockerfile`, `deploy/`, a `package.json`, the lockfile,
-  `.nvmrc`, `.npmrc`, `patches/`, the workflow): for a push to `main`, since the previous tip; for
-  a run started by hand, since the branch left `main`. A job gates it, so every run still reports.
+  commit changes what they're built from (a `Dockerfile`, `deploy/docker-compose.yml`, a
+  `package.json`, the lockfile, `.nvmrc`, `.npmrc`, `patches/`, the workflow): for a push to `main`,
+  since the previous tip; for a run started by hand, since the branch left `main`. The rest of
+  `deploy/` (`deploy.sh`, its README and tests) doesn't count. A job gates it, so every run still
+  reports; `scripts/__tests__/image-gate.test.mjs` tests the gate.
 
 `.github/workflows/extended-nightly.yml` ("Extended tier (weekly)") runs the extended tier in 6
 shards on `main` every Monday at 05:17 UTC (daily until 2026-12-02), and on any branch by hand
