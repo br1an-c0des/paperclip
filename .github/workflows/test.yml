@@ -9,9 +9,10 @@
 #   gh workflow run test.yml -R br1an-c0des/paperclip --ref <branch>
 # Pull requests run it only when they come from another repository.
 #
-# Not on every branch push: a run costs about 105 job-minutes, and running on every push (60 runs,
-# about 6,400 job-minutes in 5 days) got GitHub to pause the repo's workflows on 2026-11-24
-# ("not currently being run ... due to the scale of GitHub Actions usage", BRA-210).
+# Not on every branch push: a run costs about 27 job-minutes (about 37 when it builds the image),
+# and running on every push (60 runs, about 6,400 job-minutes in 5 days, when a run took the whole
+# suite in 10 shards) got GitHub to pause the repo's workflows on 2026-11-24 ("not currently being
+# run ... due to the scale of GitHub Actions usage", BRA-210).
 name: Test
 
 on:
