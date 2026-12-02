@@ -47,8 +47,9 @@ corepack pnpm hooks:install
 - **It takes turns:** the checks hold the machine lock (`/tmp/paperclip-test-bench.lock`, the one
   full local test runs take) from the first check to the last, so parallel pushes queue instead
   of stacking typechecks. It says when it's waiting. `PAPERCLIP_PREPUSH_LOCK=<path>` picks another
-  lock file, `=off` none. The lock isn't reentrant: don't push from inside `flock` on that lock,
-  or the push waits on itself.
+  lock file, `=off` none. Its `test:quick` runs under the hook's lock (the hook sets
+  `PAPERCLIP_TEST_LOCK_HELD`), and a push from inside `flock` on that lock sees its parent holds it
+  rather than waiting on itself ([BRA-215](/BRA/issues/BRA-215)).
 - **What it can't check:** the checks run on the working tree. A pushed commit that isn't checked
   out (`git push origin other-branch`) is let through with a warning, and uncommitted changes are
   tested along with the commit.

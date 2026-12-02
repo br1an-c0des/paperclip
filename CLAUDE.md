@@ -100,6 +100,16 @@ The suite runs in tiers through `scripts/test.mjs`. Only the **core** tier gates
   merge base with `main` (`--changed <ref>` for another base). The pre-push hook runs it after a
   typecheck of the packages the push changed. `ui-new` has its own `typecheck` and `test` (Common
   commands).
+- **Particular files:** `corepack pnpm test:file <file or directory>… [-- <vitest args>]`, not bare
+  `vitest run`: it runs them through `scripts/test.mjs`, under the lock and the worker cap, whatever
+  their tier. Paths are relative to where you run it.
+- **The machine lock and the worker cap** (BRA-215): every `scripts/test.mjs` run (every tier and
+  `test:file`, not `--dry-run`), ui-new's `test` and `test:e2e`, and the pre-push hook take
+  `/tmp/paperclip-test-bench.lock` themselves. A run waits its turn and says so; give it a long
+  timeout or run it in the background rather than starting another. No outer `flock` is needed (an
+  old `flock … corepack pnpm test` still works: the run sees its parent holds the lock).
+  `PAPERCLIP_TEST_MAX_WORKERS` caps one run's workers, `--workers` included; server1's container
+  sets 2 for agent runs. `PAPERCLIP_TEST_LOCK=off` skips the lock, for a run that must not wait.
 - **CI on GitHub** (`test.yml`, back since 2026-12-02) runs the local checks' steps, plus the Docker
   image build when a commit changes what the image is built from. It runs on every push to `main`,
   and on a branch only when started by hand:
@@ -114,7 +124,7 @@ The suite runs in tiers through `scripts/test.mjs`. Only the **core** tier gates
   1. `corepack pnpm typecheck` (the whole workspace) and `corepack pnpm test:runner` (the CI
      scripts' own tests);
   2. `corepack pnpm --filter @paperclipai/ui-new test`, then `build`, then `test:e2e`;
-  3. `flock /tmp/paperclip-test-bench.lock corepack pnpm test` (core, all shards in one run).
+  3. `corepack pnpm test` (core, all shards in one run).
 
   The Docker image build (`test.yml`'s `image` job) is on demand: `deploy.sh` builds the image
   anyway, so a broken Dockerfile shows at the next deploy.
@@ -137,8 +147,9 @@ The suite runs in tiers through `scripts/test.mjs`. Only the **core** tier gates
 - **New test files land in core.** The extended list only shrinks. A server test file that leaves
   module state behind for the next file in its worker goes in `ISOLATED_BY_NAME` in
   `server/vitest.config.ts` ([results-leaks.md](fork/test-suite-audit/results-leaks.md)).
-- **Full local runs** (core, extended, opt-in, or a long file set) take the machine lock so two don't
-  share the machine: `flock /tmp/paperclip-test-bench.lock corepack pnpm test`.
+- **Full local runs** (core, extended, opt-in, or a long file set) go through `scripts/test.mjs`
+  (`corepack pnpm test`, `test:extended`, `test:optin`, `test:file`), which takes the machine lock
+  so two don't share the machine.
 
 ## UI text
 

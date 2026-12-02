@@ -155,6 +155,7 @@ anyone else can reach it. (`public` deployments use `paperclipai auth bootstrap-
 | `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` | API keys for agents. Leave `ANTHROPIC_API_KEY` empty to use a Claude subscription instead: sign in from Connections → AI connections after setup. A set key takes precedence over the subscription. |
 | `PAPERCLIP_PORT` | Host port, default 3100. Use another one (e.g. 3200) when a dev server already runs on 3100 on the same machine. |
 | `GITHUB_TOKEN` | Optional fallback for cloning private repos. A company secret named `GITHUB_TOKEN` (set in the UI) takes precedence and is scoped to one company. |
+| `PAPERCLIP_TEST_MAX_WORKERS` | Optional, default 2: the most test workers one test run in an agent run may use (`scripts/test.mjs`, ui-new's Vitest and Playwright). Agents test inside the server's container, beside the real instance; each run also waits its turn for the machine lock ([BRA-215](/BRA/issues/BRA-215)). |
 
 ## Access
 

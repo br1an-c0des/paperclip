@@ -87,6 +87,13 @@ services:
       # (fork/step-4b-sealed-runs.md). This stays for the ACP engine and
       # anything else that still inherits it.
       CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1"
+
+      # At most 2 test workers per test run in agent runs (scripts/test.mjs,
+      # ui-new's Vitest and Playwright): several agents test at once in this
+      # container, beside the real instance, with no memory limit (BRA-215).
+      # Sealed runs inherit it (claude-local's sealed-env.ts). A run can still
+      # raise it in its own command: PAPERCLIP_TEST_MAX_WORKERS=4 pnpm test.
+      PAPERCLIP_TEST_MAX_WORKERS: "${PAPERCLIP_TEST_MAX_WORKERS:-2}"
     volumes:
       # PAPERCLIP_HOME: config, uploads, logs, secrets key, repo clones and
       # agent worktrees (instances/default/projects/...).

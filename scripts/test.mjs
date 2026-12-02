@@ -5,6 +5,7 @@
 //   node scripts/test.mjs [--tier core|extended|thorough|quick|optin|all] [--workers N] [--changed <ref>]
 //                         [--files <listfile>] [--shard i/n] [--report-dir <dir>] [--dry-run]
 //                         [--skip-preflight] [-- <vitest args>]
+//   node scripts/test.mjs --tier file <test file or directory>... [-- <vitest args>]   (pnpm test:file)
 //
 // - core (the default, `pnpm test`): the files that gate a merge and a deploy. Server files in
 //   parallel, then the `serialServer` files one at a time, then every non-server project in a
@@ -13,9 +14,17 @@
 //   run nightly and on demand; they report, they don't gate). thorough: core and extended together.
 // - optin: only the files matching `optIn` globs. all: thorough, then optin.
 // - quick: core restricted to the tests a change touches (see selectChangedTests).
+// - file (`pnpm test:file <paths…>`): the test files named, and those under a directory named,
+//   whatever their tier, each in the phase its tier would run it in. Paths are relative to where
+//   the command was started.
 // - --shard i/n: only the i-th of n slices of the tier (CI runs one shard per job). Each phase's
 //   files are split by expected time (assignShards), the same way on every machine.
 // - --workers: by default, from the machine's cores and free memory less a reserve (defaultWorkerCount).
+//   PAPERCLIP_TEST_MAX_WORKERS caps it, --workers included (server1's container sets 2 for agent runs).
+//   Free memory is the smaller of MemAvailable and the headroom under any cgroup memory limit.
+// - The machine lock: every run except --dry-run holds /tmp/paperclip-test-bench.lock while it lists
+//   and runs, and waits for it when another run has it (scripts/test-lock.mjs, which explains the
+//   handoff from a parent that holds it). PAPERCLIP_TEST_LOCK=<path> takes another file, `off` none.
 // - --report-dir: copy each phase's Vitest JSON report there (CI uploads them).
 //
 // Tiers live in scripts/test-tiers.json. Every phase runs even when an earlier one fails, and the
@@ -24,12 +33,15 @@
 //
 // Upstream's scripts/run-vitest-stable.mjs (pnpm test:run*) is no longer run by any workflow.
 import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import {
+  chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { invocationEnv } from "./ci-profile/record.mjs";
+import { flockAvailable, lockDecision, lockHeldByAncestor, lockHeldVar, takeLock } from "./test-lock.mjs";
 import { retryReporterEnabled, vitestRetryArgs } from "./ci/vitest-retry.mjs";
 import { stalledFileReporterEnabled } from "./ci/stalled-file-reporter.mjs";
 
@@ -37,7 +49,7 @@ const scriptsDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(scriptsDir, "..");
 
 export const tiersFile = path.join(scriptsDir, "test-tiers.json");
-export const tierNames = ["core", "extended", "thorough", "quick", "optin", "all"];
+export const tierNames = ["core", "extended", "thorough", "quick", "optin", "all", "file"];
 // Server projects are selected by name, so the server config can be split into several projects.
 export const serverProjectFilter = "@paperclipai/server*";
 const serverProjectPattern = /^@paperclipai\/server/;
@@ -51,6 +63,9 @@ const serverProjectPattern = /^@paperclipai\/server/;
 export const maxDefaultWorkers = 8;
 export const bytesPerWorker = 1.5 * 1024 ** 3;
 export const reservedBytes = 3 * 1024 ** 3;
+// Caps every run's workers, --workers included: deploy/docker-compose.yml sets 2 for agent runs on
+// server1, where several agents test at once beside the real instance (BRA-215).
+export const maxWorkersVar = "PAPERCLIP_TEST_MAX_WORKERS";
 // Expected seconds per test file, for balancing shards, from the first of these that has the file:
 // test-weights.json (this workflow's own CI timings, written by scripts/refresh-shard-weights.mjs),
 // then classification.csv's local_s (the desktop's profile), then its ci_s (upstream's recorded
@@ -90,7 +105,7 @@ function parseShard(value) {
 export function parseArgs(argv) {
   const options = {
     tier: "core", workers: null, changed: null, filesList: null, shard: null, reportDir: null, dryRun: false,
-    skipPreflight: false, vitestArgs: [],
+    skipPreflight: false, vitestArgs: [], paths: [],
   };
   const valueOf = (index, name) => {
     const value = argv[index + 1];
@@ -118,12 +133,19 @@ export function parseArgs(argv) {
     else if (name === "--report-dir") options.reportDir = take();
     else if (arg === "--dry-run") options.dryRun = true;
     else if (arg === "--skip-preflight") options.skipPreflight = true;
+    else if (!arg.startsWith("-")) options.paths.push(arg);
     else throw usageError(`Unknown argument "${arg}".`);
   }
   if (!tierNames.includes(options.tier)) {
     throw usageError(`Unknown tier "${options.tier}". Expected one of: ${tierNames.join(", ")}.`);
   }
   if (options.changed !== null && options.tier !== "quick") throw usageError("--changed works only with --tier quick.");
+  if (options.tier === "file" && options.paths.length === 0) {
+    throw usageError("test:file needs the test files or directories to run: pnpm test:file <path>... [-- <vitest args>].");
+  }
+  if (options.tier !== "file" && options.paths.length > 0) {
+    throw usageError(`Unexpected argument "${options.paths[0]}". To run particular files: pnpm test:file <path>...`);
+  }
   if (options.tier === "quick" && options.changed === null) options.changed = "main";
   return options;
 }
@@ -357,23 +379,75 @@ function parseCsv(text) {
   return rows.filter((items) => items.some((item) => item !== ""));
 }
 
+const gb = (bytes) => `${(bytes / 1024 ** 3).toFixed(1)} GB`;
+
 /**
- * The default worker count: the smallest of maxDefaultWorkers, half the cores and the free memory
- * less `reserveBytes`, divided by `perWorkerBytes`, and at least one. `limitedBy` names the term
- * that set it.
+ * The default worker count: the smallest of `cap` (maxDefaultWorkers, or PAPERCLIP_TEST_MAX_WORKERS
+ * when lower, named by `capLabel`), half the cores and the free memory less `reserveBytes`, divided
+ * by `perWorkerBytes`, and at least one. `limitedBy` names the term that set it; `memoryNote` says
+ * where the free memory figure came from when a cgroup limit set it.
  */
 export function defaultWorkerCount({
   cores, availableBytes, perWorkerBytes = bytesPerWorker, reserveBytes = reservedBytes, cap = maxDefaultWorkers,
+  capLabel = "cap", memoryNote = null,
 }) {
   const byCores = Math.floor(cores / 2);
   const byMemory = Math.floor(Math.max(0, availableBytes - reserveBytes) / perWorkerBytes);
   const terms = [["cap", cap], ["cores", byCores], ["memory", byMemory]];
   const [limitedBy, smallest] = terms.reduce((best, term) => term[1] < best[1] ? term : best);
   const workers = Math.max(1, smallest);
-  const gb = (bytes) => `${(bytes / 1024 ** 3).toFixed(1)} GB`;
-  const reason = `min(cap ${cap}, ${cores} cores / 2 = ${byCores}, (${gb(availableBytes)} free - ${gb(reserveBytes)} reserve) / ${gb(perWorkerBytes)} per worker = ${byMemory})`
+  const free = `${gb(availableBytes)} free${memoryNote ? ` (${memoryNote})` : ""}`;
+  const reason = `min(${capLabel} ${cap}, ${cores} cores / 2 = ${byCores}, (${free} - ${gb(reserveBytes)} reserve) / ${gb(perWorkerBytes)} per worker = ${byMemory})`
     + (smallest < 1 ? ", at least 1" : "");
   return { workers, limitedBy, reason };
+}
+
+/** PAPERCLIP_TEST_MAX_WORKERS: a positive integer, or null when it isn't set. */
+export function workerCapFromEnv(env) {
+  const raw = String(env[maxWorkersVar] ?? "").trim();
+  return raw === "" ? null : positiveInteger(raw, maxWorkersVar);
+}
+
+/**
+ * A run's worker count, `{ workers, limitedBy, reason }`: `requested` (--workers) when given, else
+ * defaultWorkerCount; either way no more than `envCap` (PAPERCLIP_TEST_MAX_WORKERS, null for none).
+ * `memory` is memoryAvailable's result.
+ */
+export function chooseWorkers({ requested, envCap, cores, memory }) {
+  if (requested !== null) {
+    if (envCap !== null && requested > envCap) {
+      return { workers: envCap, limitedBy: maxWorkersVar, reason: `--workers ${requested}, capped by ${maxWorkersVar}=${envCap}` };
+    }
+    return { workers: requested, limitedBy: "--workers", reason: "--workers" };
+  }
+  const envCapsIt = envCap !== null && envCap < maxDefaultWorkers;
+  const choice = defaultWorkerCount({
+    cores, availableBytes: memory.bytes, memoryNote: memory.note,
+    cap: envCapsIt ? envCap : maxDefaultWorkers, capLabel: envCapsIt ? maxWorkersVar : "cap",
+  });
+  return { ...choice, reason: `${choice.reason}; --workers overrides${envCap !== null ? ` up to ${maxWorkersVar}=${envCap}` : ""}` };
+}
+
+/**
+ * Free memory for the worker count, `{ bytes, note }`: the smaller of the host's MemAvailable and,
+ * for each cgroup with a memory limit (`maxBytes` a number; null for `max`), the limit less what's
+ * in use there (memory.current less its inactive file cache, which the kernel reclaims first).
+ * `note` names the cgroup when one set it. On server1 the container has no limit (step 5b), so
+ * this is MemAvailable there.
+ */
+export function memoryAvailable({ hostAvailableBytes, cgroups = [] }) {
+  let bytes = hostAvailableBytes;
+  let note = null;
+  for (const group of cgroups) {
+    if (!Number.isFinite(group.maxBytes)) continue;
+    const used = Math.max(0, group.currentBytes - (group.inactiveFileBytes ?? 0));
+    const headroom = Math.max(0, group.maxBytes - used);
+    if (headroom < bytes) {
+      bytes = headroom;
+      note = `cgroup ${group.path}: ${gb(group.maxBytes)} limit, ${gb(used)} in use`;
+    }
+  }
+  return { bytes, note };
 }
 
 function buildUnsharded(tier, tiers, options) {
@@ -446,6 +520,8 @@ function buildUnsharded(tier, tiers, options) {
   if (tier === "quick") return core(restrictTo ?? []);
   if (tier === "optin") return optin(restrictTo);
   if (tier === "all") return [...thorough(restrictTo), ...optin(restrictTo)];
+  // file: what all would run of the named files, each where its tier puts it.
+  if (tier === "file") return [...thorough(restrictTo ?? []), ...optin(restrictTo ?? [])];
   throw new Error(`Unknown tier "${tier}".`);
 }
 
@@ -476,6 +552,26 @@ export async function runPhases(phases, exec, { signal } = {}) {
 
 export function exitCodeFor(results) {
   return results.some((result) => result.exitCode !== 0) ? 1 : 0;
+}
+
+/**
+ * test:file: the repo-relative test files the named paths select, `{ files, unmatched }`. Each
+ * path is resolved against `base` (where the command was started): a test file selects itself, a
+ * directory every test file under it. `unmatched` holds the paths that selected nothing.
+ */
+export function selectNamedTests(paths, testFiles, { base, root, isDirectory }) {
+  const selected = new Set();
+  const unmatched = [];
+  for (const name of paths) {
+    const absolute = path.resolve(base, name);
+    const relative = path.relative(root, absolute).split(path.sep).join("/");
+    const directory = isDirectory(absolute);
+    const inside = relative.startsWith("..") || path.isAbsolute(relative) ? []
+      : testFiles.filter((file) => file === relative || (directory && (relative === "" || file.startsWith(`${relative}/`))));
+    if (inside.length === 0) unmatched.push(name);
+    for (const file of inside) selected.add(file);
+  }
+  return { files: [...selected].sort(), unmatched };
 }
 
 const importPattern = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+|\bvi\.(?:mock|doMock|importActual)\s*(?:<[^>]*>)?\(\s*|\brequire\(\s*)["'`]([^"'`]+)["'`]/g;
@@ -561,6 +657,38 @@ export function selectChangedTests(changedFiles, testFiles, readSource, { maxDir
 
 const vitestBin = path.join(repoRoot, "node_modules", "vitest", "vitest.mjs");
 
+function readText(file) {
+  try {
+    return readFileSync(file, "utf8");
+  } catch {
+    return null;
+  }
+}
+
+function hostAvailableBytes() {
+  const match = /^MemAvailable:\s+(\d+) kB/m.exec(readText("/proc/meminfo") ?? "");
+  return match ? Number(match[1]) * 1024 : os.freemem();
+}
+
+// This process's cgroup (v2) and its parents up to the mount, each with its memory figures. A
+// container with its own cgroup namespace sees its own cgroup as the mount's root.
+function cgroupMemory(mount = "/sys/fs/cgroup") {
+  const line = (readText("/proc/self/cgroup") ?? "").split("\n").find((entry) => entry.startsWith("0::"));
+  if (!line) return [];
+  const groups = [];
+  for (let dir = path.posix.join(mount, line.slice(3).trim()); dir.startsWith(mount); dir = path.posix.dirname(dir)) {
+    const max = readText(path.posix.join(dir, "memory.max"))?.trim();
+    const current = Number(readText(path.posix.join(dir, "memory.current")));
+    if (max !== undefined && Number.isFinite(current)) {
+      const inactive = /^inactive_file (\d+)$/m.exec(readText(path.posix.join(dir, "memory.stat")) ?? "");
+      groups.push({ path: dir.slice(mount.length) || "/", maxBytes: max === "max" ? null : Number(max), currentBytes: current,
+        inactiveFileBytes: inactive ? Number(inactive[1]) : 0 });
+    }
+    if (dir === mount) break;
+  }
+  return groups;
+}
+
 function log(message) {
   console.log(`[test] ${message}`);
 }
@@ -630,12 +758,18 @@ export function withoutRunEnv(env) {
   return out;
 }
 
+// The lock this run holds, or runs under, which its children are told about (lockHeldVar).
+let heldLock = null;
+function withHeldLock(env) {
+  return heldLock ? { ...env, [lockHeldVar]: heldLock } : env;
+}
+
 function phaseEnv(runRoot) {
   invocation += 1;
   const home = path.join(runRoot, `h${invocation}`);
   mkdirSync(home, { recursive: true });
   const env = {
-    ...withoutRunEnv(process.env),
+    ...withHeldLock(withoutRunEnv(process.env)),
     NODE_ENV: "test",
     PAPERCLIP_TEST_HOST_HOME: process.env.PAPERCLIP_TEST_HOST_HOME
       ?? (process.env.PAPERCLIP_HOME?.trim() || path.join(os.homedir(), ".paperclip")),
@@ -704,7 +838,7 @@ async function preflight() {
   const [command, prefix] = pnpmCommand();
   for (const args of [["run", "preflight:workspace-links"], ["--filter", "@paperclipai/plugin-sdk", "ensure-build-deps"]]) {
     log(`preflight: pnpm ${args.join(" ")}`);
-    const code = await spawnAndWait(command, [...prefix, ...args], { env: process.env });
+    const code = await spawnAndWait(command, [...prefix, ...args], { env: withHeldLock(process.env) });
     if (code !== 0) throw new Error(`preflight "pnpm ${args.join(" ")}" failed (${code})`);
   }
 }
@@ -806,7 +940,7 @@ function expectedFiles(tier, tiers, inventory, files) {
   if (tier === "extended") return new Set(pool.filter((file) => isExtended(file, tiers) && !isOptIn(file, tiers)));
   if (tier === "thorough") return new Set(pool.filter((file) => !isOptIn(file, tiers)));
   if (tier === "optin") return new Set(pool.filter((file) => isOptIn(file, tiers)));
-  return new Set(pool);
+  return new Set(pool); // all, file
 }
 
 function formatSeconds(ms) {
@@ -868,16 +1002,7 @@ async function main() {
   const options = parseArgs(process.argv.slice(2));
   const tiers = loadTiers();
   const sharedDatabase = hasSharedTestDatabase();
-  let workers = options.workers;
-  if (workers === null) {
-    const choice = defaultWorkerCount({ cores: os.availableParallelism(), availableBytes: process.availableMemory() });
-    workers = choice.workers;
-    log(`workers: ${workers}, ${choice.reason}; --workers overrides`);
-  } else {
-    log(`workers: ${workers} (--workers)`);
-  }
-  if (sharedDatabase) log("a PAPERCLIP_*_TEST_DATABASE_URL is set: server files run one at a time");
-  const runRoot = createRunRoot();
+  const envCap = workerCapFromEnv(process.env);
   const controller = new AbortController();
   const onSignal = (signal) => {
     if (!controller.signal.aborted) log(`${signal}: stopping after the current phase`);
@@ -888,10 +1013,47 @@ async function main() {
   };
   process.on("SIGINT", onSignal);
   process.on("SIGTERM", onSignal);
+
+  // The machine lock, before anything heavy (listing the files takes ~0.6 GB). A dry run only lists.
+  let release = null;
+  if (!options.dryRun) {
+    const lock = lockDecision(process.env, { root: repoRoot, flockAvailable: flockAvailable(), heldByAncestor: lockHeldByAncestor });
+    for (const note of lock.notes) log(note);
+    for (const warning of lock.warnings) log(`warning: ${warning}`);
+    heldLock = lock.held;
+    if (lock.file) {
+      release = await takeLock(lock.file, { log, signal: controller.signal });
+      if (release) heldLock = lock.file;
+      else if (controller.signal.aborted) return 130;
+    }
+  }
+  // From here on every exit, an error included, releases the lock in `finally`: the holder would
+  // otherwise keep this process alive.
+  let runRoot = null;
   try {
+    // After the lock: the memory another run was using is free again.
+    const choice = chooseWorkers({
+      requested: options.workers, envCap, cores: os.availableParallelism(),
+      memory: memoryAvailable({ hostAvailableBytes: hostAvailableBytes(), cgroups: cgroupMemory() }),
+    });
+    const { workers } = choice;
+    log(options.workers === null ? `workers: ${workers}, ${choice.reason}` : `workers: ${workers} (${choice.reason})`);
+    if (sharedDatabase) log("a PAPERCLIP_*_TEST_DATABASE_URL is set: server files run one at a time");
+    runRoot = createRunRoot();
     const inventory = vitestList(sourceOnlyArgs, phaseEnv(runRoot), path.join(runRoot, "inventory.json"));
     checkTiers(tiers, inventory);
     let files = options.filesList ? readFilesList(options.filesList) : null;
+    if (options.tier === "file") {
+      const named = selectNamedTests(options.paths, inventory.map((entry) => entry.file), {
+        // pnpm runs the script from the repo root; INIT_CWD is where the command was typed.
+        base: process.env.INIT_CWD || process.cwd(), root: repoRoot,
+        isDirectory: (absolute) => statSync(absolute, { throwIfNoEntry: false })?.isDirectory() ?? false,
+      });
+      for (const name of named.unmatched) log(`warning: not a test file, or a directory holding one: ${name}`);
+      files = named.files.filter((file) => files === null || files.includes(file));
+      if (files.length === 0) throw usageError("test:file: none of the paths names a test file in any Vitest project.");
+      log(`file: ${files.length} test file${files.length === 1 ? "" : "s"}`);
+    }
     if (options.tier === "quick") {
       options.changed = quickBaseRef(options.changed, refExists);
       const changed = changedFilesSince(options.changed);
@@ -987,7 +1149,8 @@ async function main() {
     printSummary(label, workers, results, performance.now() - started);
     return controller.signal.aborted ? 130 : exitCodeFor(results);
   } finally {
-    removeRunRoot(runRoot);
+    if (runRoot) removeRunRoot(runRoot);
+    await release?.();
   }
 }
 

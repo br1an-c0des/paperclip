@@ -11,11 +11,14 @@ import {
   buildPlan,
   buildShards,
   checkTiers,
+  chooseWorkers,
   defaultWorkerCount,
   exitCodeFor,
   loadExpectedSeconds,
   loadTiers,
   maxDefaultWorkers,
+  maxWorkersVar,
+  memoryAvailable,
   mergeExpectedSeconds,
   parseArgs,
   parseExtendedList,
@@ -23,6 +26,8 @@ import {
   parseShardWeights,
   removeRunRoot,
   runPhases,
+  selectNamedTests,
+  workerCapFromEnv,
   genericNames,
   selectChangedTests,
   quickBaseRef,
@@ -504,7 +509,7 @@ test("runPhases starts no new phase once interrupted", async () => {
 test("parseArgs reads tiers, workers, files, changed and passthrough args", () => {
   assert.deepEqual(parseArgs([]), {
     tier: "core", workers: null, changed: null, filesList: null, shard: null, reportDir: null, dryRun: false,
-    skipPreflight: false, vitestArgs: [],
+    skipPreflight: false, vitestArgs: [], paths: [],
   });
   assert.deepEqual(parseArgs(["--shard", "2/8"]).shard, { index: 2, count: 8 });
   assert.deepEqual(parseArgs(["--shard=1/1"]).shard, { index: 1, count: 1 });
@@ -524,6 +529,109 @@ test("parseArgs reads tiers, workers, files, changed and passthrough args", () =
   assert.throws(() => parseArgs(["--workers", "0"]), /positive integer/);
   assert.throws(() => parseArgs(["--changed", "main"]), /only with --tier quick/);
   assert.throws(() => parseArgs(["--bogus"]), /Unknown argument/);
+});
+
+test("parseArgs: --tier file takes the paths to run, and only that tier takes paths", () => {
+  const parsed = parseArgs(["--tier", "file", "server/src/a.test.ts", "packages/db", "--", "-t", "name"]);
+  assert.equal(parsed.tier, "file");
+  assert.deepEqual(parsed.paths, ["server/src/a.test.ts", "packages/db"]);
+  assert.deepEqual(parsed.vitestArgs, ["-t", "name"]);
+  assert.deepEqual(parseArgs(["--tier=file", "--workers", "1", "a.test.ts"]).paths, ["a.test.ts"]);
+  assert.throws(() => parseArgs(["--tier", "file"]), /test:file needs the test files or directories/);
+  assert.throws(() => parseArgs(["a.test.ts"]), /pnpm test:file <path>/);
+  assert.throws(() => parseArgs(["--tier", "quick", "a.test.ts"]), /Unexpected argument "a.test.ts"/);
+});
+
+test("selectNamedTests: files select themselves, directories the test files under them, relative to where it started", () => {
+  const testFiles = ["server/src/a.test.ts", "server/src/sub/b.test.ts", "server/src/subway.test.ts", "packages/db/src/c.test.ts"];
+  const dirs = new Set(["/repo/server/src", "/repo/server/src/sub", "/repo/packages/db", "/repo"]);
+  const select = (paths, base = "/repo") => selectNamedTests(paths, testFiles, { base, root: "/repo", isDirectory: (dir) => dirs.has(dir) });
+  assert.deepEqual(select(["server/src/a.test.ts"]), { files: ["server/src/a.test.ts"], unmatched: [] });
+  // A directory: not files that only share its name's prefix (subway.test.ts isn't under sub/).
+  assert.deepEqual(select(["server/src/sub"]).files, ["server/src/sub/b.test.ts"]);
+  assert.deepEqual(select(["server/src/sub/"]).files, ["server/src/sub/b.test.ts"]);
+  // From a package directory (pnpm's INIT_CWD), and absolute paths.
+  assert.deepEqual(select(["src/c.test.ts"], "/repo/packages/db").files, ["packages/db/src/c.test.ts"]);
+  assert.deepEqual(select(["/repo/server/src/a.test.ts", "server/src/a.test.ts"]).files, ["server/src/a.test.ts"]);
+  // Not a test file, a directory without one, or outside the repository.
+  assert.deepEqual(select(["server/src/a.ts", "ui-new", "../elsewhere/x.test.ts", "packages/db"]),
+    { files: ["packages/db/src/c.test.ts"], unmatched: ["server/src/a.ts", "ui-new", "../elsewhere/x.test.ts"] });
+  // The repository root is every test file.
+  assert.equal(select(["."]).files.length, testFiles.length);
+});
+
+test("--tier file runs the named files whatever their tier, each in the phase its tier uses", () => {
+  const files = ["server/src/__tests__/a.test.ts", "server/src/__tests__/b-routes.test.ts", "server/src/services/native-runtime/n.test.ts",
+    "cli/src/f.test.ts"];
+  const phases = plan("file", { files, tiers: { ...tiers, extended: ["cli/src/f.test.ts"] } });
+  assert.deepEqual(phases.map((phase) => [phase.name, phase.files]), [
+    ["server", [abs("server/src/__tests__/a.test.ts")]],
+    ["server-serial", [abs("server/src/__tests__/b-routes.test.ts")]],
+    // An extended file runs too.
+    ["packages", [abs("cli/src/f.test.ts")]],
+    // An opt-in file runs in the opt-in phase.
+    ["optin-server", [abs("server/src/services/native-runtime/n.test.ts")]],
+  ]);
+  // Nothing named, nothing run (main refuses that before planning).
+  assert.deepEqual(plan("file", { files: [] }), []);
+});
+
+test("workerCapFromEnv: PAPERCLIP_TEST_MAX_WORKERS as a positive integer, or null when unset", () => {
+  assert.equal(maxWorkersVar, "PAPERCLIP_TEST_MAX_WORKERS");
+  assert.equal(workerCapFromEnv({}), null);
+  assert.equal(workerCapFromEnv({ PAPERCLIP_TEST_MAX_WORKERS: " " }), null);
+  assert.equal(workerCapFromEnv({ PAPERCLIP_TEST_MAX_WORKERS: "2" }), 2);
+  for (const bad of ["0", "-1", "1.5", "two"]) {
+    assert.throws(() => workerCapFromEnv({ PAPERCLIP_TEST_MAX_WORKERS: bad }), /PAPERCLIP_TEST_MAX_WORKERS must be a positive integer/, bad);
+  }
+});
+
+test("chooseWorkers: PAPERCLIP_TEST_MAX_WORKERS caps the default and --workers alike", () => {
+  const roomy = { bytes: 17 * GB, note: null };
+  // No cap: as before.
+  assert.equal(chooseWorkers({ requested: null, envCap: null, cores: 16, memory: roomy }).workers, 8);
+  assert.deepEqual(chooseWorkers({ requested: 6, envCap: null, cores: 16, memory: roomy }), { workers: 6, limitedBy: "--workers", reason: "--workers" });
+  // server1's agent runs: 2, whatever the machine could take, and the reason names the variable.
+  const capped = chooseWorkers({ requested: null, envCap: 2, cores: 20, memory: { bytes: 11 * GB, note: null } });
+  assert.equal(capped.workers, 2);
+  assert.equal(capped.limitedBy, "cap");
+  assert.match(capped.reason, /^min\(PAPERCLIP_TEST_MAX_WORKERS 2, 20 cores/);
+  assert.match(capped.reason, /--workers overrides up to PAPERCLIP_TEST_MAX_WORKERS=2$/);
+  // --workers can't go past it.
+  assert.deepEqual(chooseWorkers({ requested: 6, envCap: 2, cores: 20, memory: roomy }),
+    { workers: 2, limitedBy: maxWorkersVar, reason: "--workers 6, capped by PAPERCLIP_TEST_MAX_WORKERS=2" });
+  assert.equal(chooseWorkers({ requested: 1, envCap: 2, cores: 20, memory: roomy }).workers, 1);
+  // A cap above the default cap changes nothing by default, but lets --workers go that high.
+  assert.equal(chooseWorkers({ requested: null, envCap: 12, cores: 32, memory: { bytes: 64 * GB, note: null } }).workers, 8);
+  assert.equal(chooseWorkers({ requested: 12, envCap: 12, cores: 32, memory: roomy }).workers, 12);
+  // Memory still wins when it's lower than the cap.
+  assert.equal(chooseWorkers({ requested: null, envCap: 4, cores: 20, memory: { bytes: 5 * GB, note: null } }).workers, 1);
+});
+
+test("memoryAvailable: the smaller of MemAvailable and the headroom under each cgroup limit", () => {
+  // No cgroup limit (server1's container today): MemAvailable.
+  assert.deepEqual(memoryAvailable({ hostAvailableBytes: 12 * GB, cgroups: [{ path: "/", maxBytes: null, currentBytes: 9 * GB, inactiveFileBytes: 0 }] }),
+    { bytes: 12 * GB, note: null });
+  assert.deepEqual(memoryAvailable({ hostAvailableBytes: 12 * GB }), { bytes: 12 * GB, note: null });
+  // A limit with less room: limit less what's in use, not counting inactive file cache.
+  const limited = memoryAvailable({ hostAvailableBytes: 12 * GB, cgroups: [
+    { path: "/agents", maxBytes: 8 * GB, currentBytes: 6 * GB, inactiveFileBytes: 2 * GB },
+    { path: "/", maxBytes: null, currentBytes: 9 * GB, inactiveFileBytes: 0 },
+  ] });
+  assert.equal(limited.bytes, 4 * GB);
+  assert.equal(limited.note, "cgroup /agents: 8.0 GB limit, 4.0 GB in use");
+  // The tightest of several limits; never below zero.
+  assert.equal(memoryAvailable({ hostAvailableBytes: 12 * GB, cgroups: [
+    { path: "/a/b", maxBytes: 10 * GB, currentBytes: 1 * GB },
+    { path: "/a", maxBytes: 6 * GB, currentBytes: 5 * GB },
+  ] }).bytes, 1 * GB);
+  assert.equal(memoryAvailable({ hostAvailableBytes: 12 * GB, cgroups: [{ path: "/a", maxBytes: 2 * GB, currentBytes: 3 * GB }] }).bytes, 0);
+  // A limit with more room than the host has free: the host's figure.
+  assert.equal(memoryAvailable({ hostAvailableBytes: 3 * GB, cgroups: [{ path: "/a", maxBytes: 64 * GB, currentBytes: 1 * GB }] }).note, null);
+  // The note reaches the worker count's reason.
+  const choice = chooseWorkers({ requested: null, envCap: null, cores: 20, memory: limited });
+  assert.equal(choice.workers, 1);
+  assert.match(choice.reason, /\(4\.0 GB free \(cgroup \/agents: 8\.0 GB limit, 4\.0 GB in use\) - 3\.0 GB reserve\)/);
 });
 
 test("withoutRunEnv drops an agent run's git wrapper, git settings and config homes", () => {

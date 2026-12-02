@@ -31,6 +31,12 @@ const LIVE = process.env.E2E_LIVE === "1";
 const DEV = process.env.E2E_DEV === "1";
 const apiTarget = LIVE ? (process.env.PAPERCLIP_API_URL ?? "http://localhost:3100") : "http://127.0.0.1:9";
 
+/** PAPERCLIP_TEST_MAX_WORKERS as a positive integer, or Infinity when unset. */
+function maxTestWorkers(): number {
+  const value = Number(process.env.PAPERCLIP_TEST_MAX_WORKERS);
+  return Number.isInteger(value) && value > 0 ? value : Infinity;
+}
+
 /** A port nothing listens on now. Synchronous, since the config is; a child process asks the OS. */
 function freePort(): string {
   const script = "const s=require('node:net').createServer();s.listen(0,'127.0.0.1',()=>{process.stdout.write(String(s.address().port));s.close()})";
@@ -44,7 +50,9 @@ export default defineConfig({
   // The dev server compiles each module on first request; warm it once before the workers start.
   globalSetup: DEV && !LIVE ? "./e2e/global-setup.ts" : undefined,
   fullyParallel: true,
-  workers: process.env.CI ? 2 : 4,
+  // PAPERCLIP_TEST_MAX_WORKERS caps the workers, as it does for scripts/test.mjs (2 in agent runs on
+  // server1). `test:e2e` runs under the machine lock (scripts/with-test-lock.mjs).
+  workers: Math.min(process.env.CI ? 2 : 4, maxTestWorkers()),
   forbidOnly: !!process.env.CI,
   retries: 0,
   timeout: DEV ? 60_000 : 30_000,
