@@ -45,10 +45,11 @@ branch push on 2026-12-02: that volume got GitHub to pause the repo's workflows
   from `main`'s last run;
 - the Docker images `deploy.sh` builds (root `Dockerfile`, then `deploy/Dockerfile`), only when the
   commit changes what they're built from (a `Dockerfile`, `deploy/docker-compose.yml`, a
-  `package.json`, the lockfile, `.nvmrc`, `.npmrc`, `patches/`, the workflow): for a push to `main`,
-  since the previous tip; for a run started by hand, since the branch left `main`. The rest of
-  `deploy/` (`deploy.sh`, its README and tests) doesn't count. A job gates it, so every run still
-  reports; `scripts/__tests__/image-gate.test.mjs` tests the gate.
+  `package.json`, the lockfile, `.nvmrc`, `.npmrc`, `patches/`, the workflow, and every path a
+  Dockerfile copies by name, such as the Runner's package): for a push to `main`, since the
+  previous tip; for a run started by hand, since the branch left `main`. The rest of `deploy/`
+  (`deploy.sh`, its README and tests) doesn't count. A job gates it, so every run still reports;
+  `scripts/__tests__/image-gate.test.mjs` tests the gate.
 
 `.github/workflows/extended-nightly.yml` ("Extended tier (weekly)") runs the extended tier in 6
 shards on `main` every Monday at 05:17 UTC (daily until 2026-12-02), and on any branch by hand

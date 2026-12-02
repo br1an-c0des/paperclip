@@ -3,7 +3,7 @@
 // throwaway repository standing in for GitHub, so this tests the step itself rather than a copy.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -142,6 +142,47 @@ test("deploy/'s docs, tests and deploy.sh don't build the image; its Dockerfile 
     if (expected === "true") assert.match(summary, /### Docker image: build/);
     else assert.match(summary, /none of them an image input/);
   }
+});
+
+// The sources of every COPY in a Dockerfile that reads the build context by name: not `COPY . .`
+// and not `COPY --from=<stage>`. A directory stands for a file inside it, a glob for one match.
+function namedCopies(dockerfile) {
+  const sources = [];
+  for (const line of readFileSync(path.join(repoRoot, dockerfile), "utf8").split("\n")) {
+    const words = line.trim().split(/\s+/);
+    if (words[0] !== "COPY" || words.some((word) => word.startsWith("--from="))) continue;
+    const args = words.slice(1).filter((word) => !word.startsWith("--"));
+    for (const source of args.slice(0, -1)) {
+      if (source === ".") continue;
+      const file = source.replace(/\/\.\//g, "/").replace(/\*/g, "example").replace(/\/$/, "");
+      let isDir = false;
+      try {
+        isDir = statSync(path.join(repoRoot, file)).isDirectory();
+      } catch {}
+      sources.push(isDir ? `${file}/example` : file);
+    }
+  }
+  return sources;
+}
+
+test("every path a Dockerfile copies by name builds the image", (t) => {
+  const paths = [...new Set([...namedCopies("Dockerfile"), ...namedCopies("deploy/Dockerfile")])];
+  // A sanity check that the parse found the Dockerfiles' COPYs at all.
+  assert.ok(paths.includes("docker/tailscale.LICENSE") && paths.includes("scripts/link-plugin-dev-sdk.mjs"), paths.join(" "));
+  const repo = makeOrigin();
+  t.after(() => rmSync(repo.dir, { recursive: true, force: true }));
+  // One push changing all of them: every changed file should count as an image input.
+  const sha = commitOn(repo.origin, repo.main, paths, "named");
+  const { image, summary } = runGate(repo, { event: "push", before: repo.main, sha });
+  assert.equal(image, "true");
+  const counted = Number(summary.match(/Image inputs among them \((\d+)\)/)?.[1]);
+  if (counted === paths.length) return;
+  // Some aren't counted: find which, one push each.
+  const missing = paths.filter((file, index) => {
+    const one = commitOn(repo.origin, repo.main, [file], `named-${index}`);
+    return runGate(repo, { event: "push", before: repo.main, sha: one }).image !== "true";
+  });
+  assert.deepEqual(missing, [], "copied by name but not on the gate's list in test.yml");
 });
 
 test("a manual run on a branch compares with main the same way", (t) => {
