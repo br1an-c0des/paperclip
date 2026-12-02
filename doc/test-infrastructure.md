@@ -49,10 +49,10 @@ branch push on 2026-12-02: that volume got GitHub to pause the repo's workflows
   a run started by hand, since the branch left `main`. A job gates it, so every run still reports.
 
 `.github/workflows/extended-nightly.yml` ("Extended tier (weekly)") runs the extended tier in 6
-shards on `main` every Monday at 05:17 UTC (daily until 2026-12-02), and on any branch by hand (`gh workflow run extended-nightly.yml -R br1an-c0des/paperclip
---ref <branch>`). It only reports. `deploy.sh` reads `main`'s latest finished run and warns when it's
-red, without stopping. Its artifacts are named like `test.yml`'s, so `node
-scripts/refresh-shard-weights.mjs --run <Test run> --run <extended run>` keeps both tiers' weights.
+shards on `main` every Monday at 05:17 UTC (daily until 2026-12-02), and on any branch by hand
+(`gh workflow run extended-nightly.yml -R br1an-c0des/paperclip --ref <branch>`). It only reports.
+`deploy.sh` reads `main`'s latest finished run and warns when it's red, without stopping. Its
+artifacts are named like `test.yml`'s, so `node scripts/refresh-shard-weights.mjs --run <Test run> --run <extended run>` keeps both tiers' weights.
 
 `.github/workflows/optin.yml` runs the opt-in tier in 10 shards, by hand only (it ran weekly until
 2026-11-23). It only reports: dormant code drifts, failures there are expected, and it never gates

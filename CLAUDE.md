@@ -120,9 +120,10 @@ The suite runs in tiers through `scripts/test.mjs`. Only the **core** tier gates
   anyway, so a broken Dockerfile shows at the next deploy.
 - **Before merging into `main`:** the local checks pass on the branch's final commit. Fix a failure
   on the branch, not on `main`. Whether a green GitHub run on that commit can replace them is open,
-  in [BRA-210](/BRA/issues/BRA-210)'s plan; until it's decided, the local checks are the gate. For a branch that changes the run lifecycle, heartbeat, workspaces
-  or recovery, also run the extended files that cover what it changed (or the whole extended tier
-  under the lock) once. Read the result; don't chase it.
+  in [BRA-210](/BRA/issues/BRA-210)'s plan; until it's decided, the local checks are the gate. For
+  a branch that changes the run lifecycle, heartbeat, workspaces or recovery, also run the extended
+  files that cover what it changed (or the whole extended tier under the lock) once. Read the
+  result; don't chase it.
 - **A red extended run:** about ten minutes.
   - **A product bug:** fix it, and delete the file's line from `scripts/test-extended.txt` so core
     runs it.
