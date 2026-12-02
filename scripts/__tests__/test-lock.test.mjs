@@ -305,3 +305,18 @@ test("test.mjs --dry-run doesn't wait for the lock", { skip: flockMissing, timeo
     cleanup();
   }
 });
+
+test("test.mjs releases the lock and exits when the run fails after taking it", { skip: flockMissing, timeout: 180_000 }, async () => {
+  const { dir, cleanup } = tempDir();
+  try {
+    const lock = path.join(dir, "machine.lock");
+    // A path that names no test file: a usage error once the files are listed, under the lock.
+    const result = await start(process.execPath, [path.join(repoRoot, "scripts", "test.mjs"), "--tier", "file", "no/such.test.ts"],
+      { PAPERCLIP_TEST_LOCK: lock }).done;
+    assert.equal(result.status, 2, result.out);
+    assert.match(result.out, /none of the paths names a test file/);
+    assert.ok(isFree(lock));
+  } finally {
+    cleanup();
+  }
+});

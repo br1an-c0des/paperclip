@@ -1027,16 +1027,19 @@ async function main() {
       else if (controller.signal.aborted) return 130;
     }
   }
-  // After the lock: the memory another run was using is free again.
-  const choice = chooseWorkers({
-    requested: options.workers, envCap, cores: os.availableParallelism(),
-    memory: memoryAvailable({ hostAvailableBytes: hostAvailableBytes(), cgroups: cgroupMemory() }),
-  });
-  const { workers } = choice;
-  log(options.workers === null ? `workers: ${workers}, ${choice.reason}` : `workers: ${workers} (${choice.reason})`);
-  if (sharedDatabase) log("a PAPERCLIP_*_TEST_DATABASE_URL is set: server files run one at a time");
-  const runRoot = createRunRoot();
+  // From here on every exit, an error included, releases the lock in `finally`: the holder would
+  // otherwise keep this process alive.
+  let runRoot = null;
   try {
+    // After the lock: the memory another run was using is free again.
+    const choice = chooseWorkers({
+      requested: options.workers, envCap, cores: os.availableParallelism(),
+      memory: memoryAvailable({ hostAvailableBytes: hostAvailableBytes(), cgroups: cgroupMemory() }),
+    });
+    const { workers } = choice;
+    log(options.workers === null ? `workers: ${workers}, ${choice.reason}` : `workers: ${workers} (${choice.reason})`);
+    if (sharedDatabase) log("a PAPERCLIP_*_TEST_DATABASE_URL is set: server files run one at a time");
+    runRoot = createRunRoot();
     const inventory = vitestList(sourceOnlyArgs, phaseEnv(runRoot), path.join(runRoot, "inventory.json"));
     checkTiers(tiers, inventory);
     let files = options.filesList ? readFilesList(options.filesList) : null;
@@ -1146,7 +1149,7 @@ async function main() {
     printSummary(label, workers, results, performance.now() - started);
     return controller.signal.aborted ? 130 : exitCodeFor(results);
   } finally {
-    removeRunRoot(runRoot);
+    if (runRoot) removeRunRoot(runRoot);
     await release?.();
   }
 }
