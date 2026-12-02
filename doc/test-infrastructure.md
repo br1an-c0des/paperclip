@@ -13,8 +13,8 @@ split into core, which gates, and extended, which reports
 | Tier | Command | What runs |
 | --- | --- | --- |
 | quick | `pnpm test:quick [--changed <ref>]` | The core-tier tests a change touches since its merge base with `main` (default), plus untracked files: changed test files, test files named after or importing a changed source file (names too generic to mean anything, such as `index`, `test` or `config`, match by import only: `genericNames` in `scripts/test.mjs`), and small directories' tests. Unless the change is only Markdown, also the `alwaysQuick` files in `scripts/test-tiers.json`: whole-app checks (OpenAPI route coverage, the issue-detail golden file, the route access scan) that no other rule selects. |
-| core | `pnpm test` | Every test file except `optIn` ones and those listed in `scripts/test-extended.txt` (`extendedList` in `scripts/test-tiers.json`). CI runs it on every push; it gates merges and deploys. New test files land here. |
-| extended | `pnpm test:extended` | The files in `scripts/test-extended.txt`: upstream's slower and flakier integration tests, 1,102 files on 2026-11-23. The list only shrinks; its header says when a file leaves. Nightly in CI; reports only. |
+| core | `pnpm test` | Every test file except `optIn` ones and those listed in `scripts/test-extended.txt` (`extendedList` in `scripts/test-tiers.json`). CI runs it on every push to `main` and on demand; it gates merges and deploys. New test files land here. |
+| extended | `pnpm test:extended` | The files in `scripts/test-extended.txt`: upstream's slower and flakier integration tests, 1,102 files on 2026-11-23. The list only shrinks; its header says when a file leaves. Weekly in CI; reports only. |
 | thorough | `pnpm test:thorough` | core and extended together: every test file except `optIn` ones (the old default). |
 | optin | `pnpm test:optin` | Files matching `optIn` globs in `scripts/test-tiers.json`, each with its reason: dormant halves of split files (`*.dormant.test.ts`), the Runner, other adapters, the CLI, plugins, chat channels, cloud and sandbox code. On demand only. |
 | all | `pnpm test:all` | thorough (core and extended), then optin. |
@@ -31,7 +31,11 @@ in `scripts/test-weights.json`, then `fork/test-suite-audit/classification.csv`,
 `node scripts/refresh-shard-weights.mjs [--run <id> …]` and commit the file; CI keeps the reports
 14 days.
 
-**CI.** `.github/workflows/test.yml` runs on every push to any branch (pull requests only from forks):
+**CI.** `.github/workflows/test.yml` runs on every push to `main`, and on a branch when started by
+hand, once on its final commit (`gh workflow run test.yml -R br1an-c0des/paperclip --ref <branch>`).
+Pull requests run it only when they come from another repository. It stopped running on every
+branch push on 2026-12-02: that volume got GitHub to pause the repo's workflows
+([BRA-210](/BRA/issues/BRA-210)). Its jobs:
 
 - a typecheck job, which also runs the `node --test` script tests (`corepack pnpm test:runner`);
 - a ui-new job: its unit tests, `vite build` and the mocked Playwright suite (report uploaded on
@@ -40,14 +44,15 @@ in `scripts/test-weights.json`, then `fork/test-suite-audit/classification.csv`,
   tests on the run's page (`scripts/ci/summarize-reports.mjs`). Vitest's module cache is restored
   from `main`'s last run;
 - the Docker images `deploy.sh` builds (root `Dockerfile`, then `deploy/Dockerfile`), only when the
-  push changes what they're built from (a `Dockerfile`, `deploy/`, a `package.json`, the lockfile,
-  `.nvmrc`, `.npmrc`, `patches/`, the workflow). A job gates it, so every commit still gets a run.
+  commit changes what they're built from (a `Dockerfile`, `deploy/`, a `package.json`, the lockfile,
+  `.nvmrc`, `.npmrc`, `patches/`, the workflow): for a push to `main`, since the previous tip; for
+  a run started by hand, since the branch left `main`. A job gates it, so every run still reports.
 
-`.github/workflows/extended-nightly.yml` runs the extended tier in 6 shards daily at 05:17 UTC on
-`main`, and on any branch by hand (`gh workflow run extended-nightly.yml -R br1an-c0des/paperclip
---ref <branch>`). It only reports. `deploy.sh` reads `main`'s latest finished run and warns when it's
-red, without stopping. Its artifacts are named like `test.yml`'s, so `node
-scripts/refresh-shard-weights.mjs --run <Test run> --run <extended run>` keeps both tiers' weights.
+`.github/workflows/extended-nightly.yml` ("Extended tier (weekly)") runs the extended tier in 6
+shards on `main` every Monday at 05:17 UTC (daily until 2026-12-02), and on any branch by hand
+(`gh workflow run extended-nightly.yml -R br1an-c0des/paperclip --ref <branch>`). It only reports.
+`deploy.sh` reads `main`'s latest finished run and warns when it's red, without stopping. Its
+artifacts are named like `test.yml`'s, so `node scripts/refresh-shard-weights.mjs --run <Test run> --run <extended run>` keeps both tiers' weights.
 
 `.github/workflows/optin.yml` runs the opt-in tier in 10 shards, by hand only (it ran weekly until
 2026-11-23). It only reports: dormant code drifts, failures there are expected, and it never gates

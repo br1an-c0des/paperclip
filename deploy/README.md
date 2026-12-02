@@ -319,6 +319,7 @@ deploy that stops before then leaves it as it was.
 | `DEPLOY_BACKUP_MIN_FREE_MB` | 1024: free space to leave on the backup disk beyond the database's size. |
 | `DEPLOY_HEALTH_TIMEOUT` | 300: seconds to wait for `/api/health` after the restart. |
 | `DEPLOY_CI_TIMEOUT` | 3600: seconds `--wait-ci` waits. |
+| `DEPLOY_CI_APPEAR_TIMEOUT` | 300: seconds `--wait-ci` waits for a run to appear at all, before it says GitHub isn't starting runs and stops. |
 | `DEPLOY_PRUNE` | 1: prune old `paperclip-core` tags and build cache after a verified deploy; 0 skips it. |
 | `DEPLOY_PRUNE_CACHE_HOURS` | 168: build cache older than this many hours is pruned. |
 
@@ -329,8 +330,13 @@ test.yml`) for the newest Test run of the commit it's about to deploy. The repos
 the `origin` remote and is passed with `-R`, because `gh` on its own picks the `upstream` remote.
 It stops when:
 
-- **there's no run:** the commit isn't pushed (it says so when no remote branch has it), or CI
-  hasn't started yet (`--wait-ci` waits for it to appear);
+- **there's no run:** the commit isn't pushed (it says so when no remote branch has it), CI
+  hasn't started yet (`--wait-ci` waits for it to appear), or the commit isn't on `main`, where
+  Test runs only when started by hand (`gh workflow run test.yml -R br1an-c0des/paperclip --ref
+  <branch>`). It also reads the Test workflow's state: when it's disabled, it says so and prints the
+  `gh workflow enable` command; when it's active and `--wait-ci` sees no run appear within
+  `DEPLOY_CI_APPEAR_TIMEOUT` (300 s), it stops and says GitHub isn't starting runs (look for a
+  banner on the repo's Actions tab);
 - **the run hasn't finished:** run again with `--wait-ci`;
 - **the run failed or was cancelled:** it prints the jobs that didn't pass and the run's URL;
 - **`gh` is missing or not logged in** (`gh auth login`).
@@ -338,9 +344,9 @@ It stops when:
 To deploy anyway, for example when the only failure is a known flaky test, add `--skip-ci`. Look at
 the failing job first (`gh run view <id> -R br1an-c0des/paperclip --log-failed`), or re-run it
 (`gh run rerun <id> --failed -R br1an-c0des/paperclip`) and deploy with `--wait-ci`. A docs-only
-commit gets a CI run like any other push, so it's gated too.
+commit on `main` gets a CI run like any other push, so it's gated too.
 
-The Test workflow runs the core test tier. The extended tier runs nightly on `main`
+The Test workflow runs the core test tier. The extended tier runs weekly on `main`
 (`.github/workflows/extended-nightly.yml`) and doesn't gate. After the CI gate, `deploy.sh` reads
 `main`'s latest finished extended run:
 

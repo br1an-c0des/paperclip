@@ -24,4 +24,10 @@ git config alias.sync-master '!f() { set -e; git fetch upstream; git merge-base 
 git config branch.master.pushRemote no_push
 
 git fetch upstream
-echo "Configured upstream (fetch master only, push disabled), rerere, and the sync-master alias (master mirrors upstream locally for /upstream-watch; never push it, never merge it into main)."
+
+# With an upstream remote, gh picks paperclipai/paperclip unless a default is saved. The repository
+# left the fork network on 2026-12-02, so gh no longer infers it from the fork's parent either.
+if command -v gh >/dev/null 2>&1; then
+  gh repo set-default br1an-c0des/paperclip || echo "gh repo set-default failed: pass -R br1an-c0des/paperclip to gh" >&2
+fi
+echo "Configured upstream (fetch master only, push disabled), rerere, gh's default repository, and the sync-master alias (master mirrors upstream locally for /upstream-watch; never push it, never merge it into main)."
