@@ -80,8 +80,8 @@ Agents start cold, so the brief carries everything. Include:
    core tier unless asked (the manager starts the branch's Test run on GitHub before merging), and
    never extended or opt-in unless asked. Every test command takes the machine lock itself and may
    wait for another agent's run: give it a long timeout (or run it in the background) instead of
-   retrying or starting a second one, and don't add `flock`. A change that reaches into opt-in areas (dormant
-   halves, the Runner, other adapters, plugins, chat channels) runs those files too.
+   retrying or starting a second one, and don't add `flock`. A change that reaches into opt-in
+   areas (dormant halves, the Runner, other adapters, plugins, chat channels) runs those files too.
 5. **Finish:** commit on its branch with clear messages; don't push, don't merge, don't edit the
    shared docs.
 6. **Report back:** what it built, what it left out and why, API gaps it hit (with the requests

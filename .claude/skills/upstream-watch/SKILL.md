@@ -151,7 +151,7 @@ corepack pnpm typecheck
 corepack pnpm --filter @paperclipai/db check:migrations
 corepack pnpm --filter @paperclipai/ui-new typecheck
 corepack pnpm --filter @paperclipai/ui-new test
-corepack pnpm exec vitest run <the test files next to each changed file>
+corepack pnpm test:file <the test files next to each changed file>
 ```
 
 Run `corepack pnpm --filter @paperclipai/ui-new test:e2e` if anything under `ui-new/` or an API
