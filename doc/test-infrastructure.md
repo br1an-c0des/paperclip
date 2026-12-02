@@ -12,7 +12,7 @@ split into core, which gates, and extended, which reports
 
 | Tier | Command | What runs |
 | --- | --- | --- |
-| quick | `pnpm test:quick [--changed <ref>]` | The core-tier tests a change touches since its merge base with `main` (default), plus untracked files: changed test files, test files named after or importing a changed source file (names too generic to mean anything, such as `index`, `test` or `config`, match by import only: `genericNames` in `scripts/test.mjs`), and small directories' tests. Unless the change is only Markdown, also the `alwaysQuick` files in `scripts/test-tiers.json`: whole-app checks (OpenAPI route coverage, the issue-detail golden file, the route access scan) that no other rule selects. |
+| quick | `pnpm test:quick [--changed <ref>]` | The core-tier tests a change touches since its merge base with `main` (default), plus untracked files: changed test files, test files named after or importing a changed source file (names too generic to mean anything, such as `index`, `test` or `config`, match by import only: `genericNames` in `scripts/test.mjs`), and small directories' tests. A changed Markdown file that isn't docs-only (`scripts/docs-only.mjs`: under `skills/`, `packages/`, `server/` and the like, or read by a core test) selects the tests that name it and its small directory's tests. Any Markdown change also selects the Markdown scanners, the core tests that read every Markdown file (`markdownScanners` in `scripts/docs-only.mjs`: `cli-invocation-safety.test.ts`). Unless the change is docs-only, it also selects the `alwaysQuick` files in `scripts/test-tiers.json`: whole-app checks (OpenAPI route coverage, the issue-detail golden file, the route access scan) that no other rule selects. |
 | core | `pnpm test` | Every test file except `optIn` ones and those listed in `scripts/test-extended.txt` (`extendedList` in `scripts/test-tiers.json`). CI runs it on every push to `main` and on demand; it gates merges and deploys. New test files land here. |
 | extended | `pnpm test:extended` | The files in `scripts/test-extended.txt`: upstream's slower and flakier integration tests, 1,102 files on 2026-11-23. The list only shrinks; its header says when a file leaves. Weekly in CI; reports only. |
 | thorough | `pnpm test:thorough` | core and extended together: every test file except `optIn` ones (the old default). |
@@ -85,8 +85,30 @@ range changes and the packages that depend on them (`pnpm -r --filter "...[<base
 never the whole workspace, about 6.5 GB and the Runner's `cargo check`, which every CI run
 typechecks; a change to a root `package.json`, lockfile, `pnpm-workspace.yaml` or `tsconfig*.json`
 gets a note saying the local typecheck doesn't cover it), then runs `test:quick` on the pushed
-range, unless only Markdown changed, holding the machine lock (`/tmp/paperclip-test-bench.lock`) while they run so parallel pushes take turns. Bypass with `git push --no-verify`
+range, unless the push is docs-only (`scripts/docs-only.mjs`), holding the machine lock (`/tmp/paperclip-test-bench.lock`) while they run so parallel pushes take turns. Bypass with `git push --no-verify`
 or `PAPERCLIP_SKIP_PREPUSH=1`. See [fork/green-push.md](../fork/green-push.md).
+
+**Docs-only changes** ([BRA-225](/BRA/issues/BRA-225)). `scripts/docs-only.mjs` is the one
+definition that the pre-push hook, `test:quick`'s selection and the merge gate (CLAUDE.md, "Before
+merging into `main`") share. A change is docs-only when every file it touches is Markdown in a prose
+location and no added line trips a Markdown scanner.
+
+- **Prose locations:** repo-root `*.md`, `deploy/*.md`, and `*.md` under `fork/`, `doc/`, `docs/`,
+  `ui-new/docs/` and `.claude/skills/`, except the files in `readByCoreTests` (`doc/CLI.md`,
+  `doc/DATABASE.md`).
+- **The Markdown scanners** are tests that read every Markdown file, so no path rule keeps them out.
+  Each has a pattern for the added lines it can fail on. For `cli-invocation-safety.test.ts`, that's
+  a line mentioning `paperclipai`.
+- **The CLI:** `node scripts/docs-only.mjs --base main [<ref>]` compares the ref's committed changes
+  with its merge base with `main`. It exits 0 and lists the files for a docs-only change, exits 1
+  and lists the files that aren't with the reason (an empty change isn't docs-only), and exits 2 on
+  a usage or git error.
+- **The guard test:** `scripts/__tests__/docs-only.test.mjs` (in `test:runner`) lists the core tier
+  with `vitest list` and fails when a core test names a tracked Markdown file the rule calls
+  docs-only. It reads string literals ending in `.md`: repo-relative paths, paths relative to the
+  test, and bare names beside the test or on a line that mentions `repoRoot`. It misses paths built
+  from pieces (`path.join(root, "doc", "CLI.md")`), template strings, and files found by walking a
+  directory. A test that walks the repo's Markdown belongs in `markdownScanners`.
 
 **Server projects.** `server/vitest.config.ts` splits the server's files into two Vitest projects:
 

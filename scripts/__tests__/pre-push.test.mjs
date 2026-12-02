@@ -12,7 +12,6 @@ import {
   childEnv,
   defaultLockFile,
   formatDuration,
-  isMarkdown,
   parsePushLines,
   prePushLockDecision,
   planPush,
@@ -49,6 +48,7 @@ function fakeRepo(overrides = {}) {
       if (!files) throw new Error(`unexpected diff ${base} ${local}`);
       return files;
     },
+    addedLines: () => new Map(),
     dirtyFiles: () => [],
     ...overrides,
   };
@@ -105,18 +105,41 @@ test("pushRanges peels an annotated tag to its commit", () => {
   assert.equal(range.ref, "v1");
 });
 
-test("isMarkdown matches .md files only", () => {
-  assert.ok(isMarkdown("README.md"));
-  assert.ok(isMarkdown("fork/NOTES.MD"));
-  assert.ok(!isMarkdown("docs/page.mdx"));
-  assert.ok(!isMarkdown("scripts/md.mjs"));
-});
-
-test("planPush: a push of Markdown only runs nothing", () => {
+test("planPush: a docs-only push runs nothing", () => {
   const plan = planPush([update("refs/heads/feat", C, "refs/heads/feat", B)], fakeRepo(), {});
   assert.deepEqual(plan.checks, []);
-  assert.match(plan.notes.join("\n"), /only Markdown/i);
+  assert.match(plan.notes.join("\n"), /only docs changed \(1 Markdown file in prose locations/i);
   assert.deepEqual(plan.warnings, []);
+});
+
+test("planPush: Markdown that isn't docs-only gets the checks", () => {
+  // Shipped or read by tests (skills/, packages/, server/), or named by a core test (doc/CLI.md).
+  for (const file of ["skills/paperclip/SKILL.md", "packages/skills-catalog/catalog/x/SKILL.md",
+    "server/src/onboarding-assets/ceo/AGENTS.md", "doc/CLI.md", "maps/README.md"]) {
+    const repo = fakeRepo({ changedFiles: () => [file] });
+    const plan = planPush([update("refs/heads/feat", C, "refs/heads/feat", B)], repo, {});
+    assert.deepEqual(plan.checks.map((check) => check.name), ["typecheck", "test:quick"], file);
+  }
+});
+
+test("planPush: a docs file that adds a line a Markdown scanner checks gets the checks, and says why", () => {
+  const asked = [];
+  const repo = fakeRepo({
+    addedLines: (base, local, files) => {
+      asked.push([base, local, files]);
+      return new Map([["doc/notes.md", ["Run `pnpm paperclipai issue get BRA-1`."]]]);
+    },
+  });
+  const plan = planPush([update("refs/heads/feat", C, "refs/heads/feat", B)], repo, {});
+  assert.deepEqual(asked, [[B, C, ["doc/notes.md"]]]);
+  assert.deepEqual(plan.checks.map((check) => check.name), ["typecheck", "test:quick"]);
+  assert.match(plan.notes.join("\n"), /Not docs-only: doc\/notes\.md adds a line server\/src\/__tests__\/cli-invocation-safety\.test\.ts can fail on/);
+});
+
+test("planPush: added lines are read only for a range that is docs-only by path", () => {
+  const repo = fakeRepo({ addedLines: () => assert.fail("addedLines read for a code change") });
+  const plan = planPush([update("refs/heads/feat", C, "refs/heads/feat", zero)], repo, {});
+  assert.equal(plan.checks.length, 2);
 });
 
 test("planPush: a code change typechecks the changed packages and their dependents, then quick since the range's base", () => {
@@ -184,7 +207,7 @@ test("planPush: of two refs, only the one at HEAD is checked, and the other is n
   assert.match(plan.warnings.join("\n"), /side/);
 });
 
-test("planPush: a pushed sha that isn't HEAD but changes only Markdown needs no warning", () => {
+test("planPush: a pushed sha that isn't HEAD but changes only docs needs no warning", () => {
   const repo = fakeRepo({ head: D });
   const plan = planPush([update("refs/heads/feat", C, "refs/heads/feat", B)], repo, {});
   assert.deepEqual(plan.checks, []);
@@ -404,15 +427,29 @@ function stubCommand(dir, exitCode) {
   return { command: stub, log, ran: () => { try { return readFileSync(log, "utf8"); } catch { return ""; } } };
 }
 
-test("hook: a push of Markdown only goes through without running the checks", { timeout: 30_000 }, () => {
+test("hook: a docs-only push goes through without running the checks", { timeout: 30_000 }, () => {
   const repo = makeRepo();
   try {
     const stub = stubCommand(repo.dir, 1);
     repo.commit("NOTES.md", "notes\n");
     const result = gitIn(repo.work, ["push", "origin", "feat"], { PAPERCLIP_PREPUSH_CHECK_COMMAND: stub.command });
     assert.equal(result.status, 0, result.stderr);
-    assert.match(result.stderr, /only Markdown/i);
+    assert.match(result.stderr, /only docs changed/i);
     assert.equal(stub.ran(), "");
+  } finally {
+    repo.cleanup();
+  }
+});
+
+test("hook: a docs file adding a `pnpm paperclipai` command runs the checks", { timeout: 30_000 }, () => {
+  const repo = makeRepo();
+  try {
+    const stub = stubCommand(repo.dir, 0);
+    repo.commit("NOTES.md", "notes\n\nRun `pnpm paperclipai issue get BRA-1`.\n");
+    const result = gitIn(repo.work, ["push", "origin", "feat"], { PAPERCLIP_PREPUSH_CHECK_COMMAND: stub.command });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stderr, /Not docs-only: NOTES\.md adds a line/);
+    assert.deepEqual(stub.ran().split("\n").filter(Boolean).map((line) => line.split(" ")[0]), ["typecheck", "test:quick"]);
   } finally {
     repo.cleanup();
   }
@@ -563,7 +600,7 @@ test("hook: a push with nothing to check doesn't wait for the lock", { timeout: 
     const result = await gitAsync(repo.work, ["push", "origin", "feat"],
       { PAPERCLIP_PREPUSH_LOCK: lock, PAPERCLIP_PREPUSH_CHECK_COMMAND: stub.command }).done;
     assert.equal(result.status, 0, result.stderr);
-    assert.match(result.stderr, /only Markdown/i);
+    assert.match(result.stderr, /only docs changed/i);
     assert.doesNotMatch(result.stderr, /machine lock/);
   } finally {
     holder.kill();

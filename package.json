@@ -25,7 +25,7 @@
     "test:optin": "node scripts/test.mjs --tier optin",
     "test:file": "node scripts/test.mjs --tier file",
     "test:all": "node scripts/test.mjs --tier all",
-    "test:runner": "node --test scripts/__tests__/test-runner.test.mjs scripts/__tests__/pre-push.test.mjs scripts/__tests__/test-lock.test.mjs scripts/__tests__/summarize-reports.test.mjs scripts/__tests__/ci-flakes.test.mjs scripts/__tests__/refresh-shard-weights.test.mjs scripts/__tests__/image-gate.test.mjs",
+    "test:runner": "node --test scripts/__tests__/test-runner.test.mjs scripts/__tests__/pre-push.test.mjs scripts/__tests__/docs-only.test.mjs scripts/__tests__/test-lock.test.mjs scripts/__tests__/summarize-reports.test.mjs scripts/__tests__/ci-flakes.test.mjs scripts/__tests__/refresh-shard-weights.test.mjs scripts/__tests__/image-gate.test.mjs",
     "hooks:install": "git config core.hooksPath .githooks",
     "test:watch": "pnpm run preflight:workspace-links && vitest",
     "test:run": "pnpm run preflight:workspace-links && node scripts/run-vitest-stable.mjs",

@@ -737,7 +737,7 @@ test("selectChangedTests: a generic basename (test, index, config…) doesn't se
   assert.deepEqual(selectChangedTests(["lib/config-store.ts"], testFiles, read).files, ["bar/config-store.test.ts"]);
 });
 
-test("selectChangedTests: the always files join any change that isn't only Markdown", () => {
+test("selectChangedTests: the always files join any change that isn't docs-only", () => {
   const testFiles = [
     "server/src/routes/issues.test.ts",
     "server/src/__tests__/openapi-routes.test.ts",
@@ -758,9 +758,51 @@ test("selectChangedTests: the always files join any change that isn't only Markd
     ["server/src/__tests__/golden.test.ts", "server/src/__tests__/openapi-routes.test.ts"],
   );
 
-  // A change to Markdown only, or no change at all, runs nothing.
+  // A docs-only change (scripts/docs-only.mjs), or no change at all, runs nothing here.
   assert.deepEqual(selectChangedTests(["fork/green-push.md", "README.md"], testFiles, read, { always }).files, []);
   assert.deepEqual(selectChangedTests([], testFiles, read, { always }).files, []);
+
+  // Markdown that isn't docs-only brings them in, like any other change.
+  for (const file of ["skills/paperclip/SKILL.md", "doc/CLI.md", "packages/shared/src/telemetry/README.md"]) {
+    assert.deepEqual(selectChangedTests([file], testFiles, read, { always }).files,
+      ["server/src/__tests__/golden.test.ts", "server/src/__tests__/openapi-routes.test.ts"], file);
+  }
+});
+
+test("selectChangedTests: Markdown that isn't docs-only selects the tests that name it, and its directory's", () => {
+  const scanner = "server/src/__tests__/cli-invocation-safety.test.ts";
+  const testFiles = [
+    scanner,
+    "server/src/__tests__/paperclip-skill-tools.test.ts",
+    "server/src/__tests__/board-skill-ui-guidance.test.ts",
+    "server/src/__tests__/agent-skills-routes.test.ts",
+    "packages/shared/src/telemetry/readme-contract.test.ts",
+    "server/src/__tests__/unrelated.test.ts",
+  ];
+  const sources = {
+    [scanner]: 'const cli = read("doc/CLI.md");',
+    "server/src/__tests__/paperclip-skill-tools.test.ts": 'readFileSync(new URL("../../../skills/paperclip/SKILL.md", import.meta.url));',
+    "server/src/__tests__/board-skill-ui-guidance.test.ts": 'const skill = read("skills/paperclip-board/SKILL.md");',
+    "server/src/__tests__/agent-skills-routes.test.ts": 'const ceo = path.resolve(here, "../onboarding-assets/ceo/AGENTS.md");',
+    "server/src/__tests__/unrelated.test.ts": 'writeFileSync(path.join(dir, "SKILL.md"), "x");',
+  };
+  const read = (file) => sources[file] ?? "";
+
+  // The Markdown scanner joins any Markdown change, docs-only included.
+  assert.deepEqual(selectChangedTests(["fork/notes.md"], testFiles, read).files, [scanner]);
+
+  // A repo-relative path, a path relative to the test, and a file beside its test.
+  assert.deepEqual(selectChangedTests(["skills/paperclip/SKILL.md"], testFiles, read).files,
+    [scanner, "server/src/__tests__/paperclip-skill-tools.test.ts"]);
+  assert.deepEqual(selectChangedTests(["server/src/onboarding-assets/ceo/AGENTS.md"], testFiles, read).files,
+    ["server/src/__tests__/agent-skills-routes.test.ts", scanner]);
+  assert.deepEqual(selectChangedTests(["packages/shared/src/telemetry/README.md"], testFiles, read).files,
+    ["packages/shared/src/telemetry/readme-contract.test.ts", scanner]);
+  // doc/CLI.md is in a prose directory, but a core test reads it.
+  assert.deepEqual(selectChangedTests(["doc/CLI.md"], testFiles, read).files, [scanner]);
+  // The directory rule's limit applies to Markdown too.
+  assert.deepEqual(selectChangedTests(["packages/shared/src/telemetry/README.md"], testFiles, read, { maxDirectoryFiles: 0 }).files,
+    [scanner]);
 });
 
 test("loadTiers reads alwaysQuick, which may be left out, and wants a reason for each file", () => {

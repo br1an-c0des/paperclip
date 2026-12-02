@@ -41,6 +41,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { invocationEnv } from "./ci-profile/record.mjs";
+import { isDocsOnlyPath, isMarkdown, markdownPathsNamedBy, markdownScanners } from "./docs-only.mjs";
 import { flockAvailable, lockDecision, lockHeldByAncestor, lockHeldVar, takeLock } from "./test-lock.mjs";
 import { retryReporterEnabled, vitestRetryArgs } from "./ci/vitest-retry.mjs";
 import { stalledFileReporterEnabled } from "./ci/stalled-file-reporter.mjs";
@@ -201,6 +202,11 @@ function isServerFile(file, projectOf) {
 
 function isOptIn(file, tiers) {
   return tiers.optIn.some(({ glob }) => path.posix.matchesGlob(file, glob));
+}
+
+/** Whether a test file is in the core tier: neither extended nor opt-in. */
+export function isCoreFile(file, tiers) {
+  return !isExtended(file, tiers) && !isOptIn(file, tiers);
 }
 
 function excludeArgs(patterns) {
@@ -600,16 +606,30 @@ function withoutExtension(file) {
  *   basename is one of the generic `genericNames`, such as index or test), the test files
  *   that import it (or mock it) by a relative path, and, when its directory holds at most
  *   `maxDirectoryFiles` test files (its own and its __tests__ folder's), those too.
- * And the `always` files (test-tiers.json's alwaysQuick), whenever a changed file isn't Markdown:
- * whole-app checks such as the OpenAPI route coverage, which no rule above would select.
+ * - a changed Markdown file that isn't docs-only (scripts/docs-only.mjs: under skills/, packages/,
+ *   server/…, or read by a core test) selects the test files that name it (markdownPathsNamedBy)
+ *   and, under the same `maxDirectoryFiles` limit, its directory's test files.
+ * And the Markdown scanners (docs-only.mjs's markdownScanners, tests that read every Markdown file
+ * in the repo) whenever a Markdown file changed. And the `always` files (test-tiers.json's
+ * alwaysQuick) whenever a changed file isn't docs-only: whole-app checks such as the OpenAPI route
+ * coverage, which no rule above would select.
  * Vitest's own --changed follows the server's module graph, which links nearly everything: a
  * one-line change in server/src/services/ selected ~1,370 files (results-runner.md).
  */
 export function selectChangedTests(changedFiles, testFiles, readSource, { maxDirectoryFiles = quickMaxDirectoryFiles, always = [] } = {}) {
   const tests = new Set(testFiles);
   const selected = new Set();
-  if (changedFiles.some((file) => !file.endsWith(".md"))) {
+  if (changedFiles.some((file) => !isDocsOnlyPath(file))) {
     for (const file of always) if (tests.has(file)) selected.add(file);
+  }
+  if (changedFiles.some(isMarkdown)) {
+    for (const { file } of markdownScanners) if (tests.has(file)) selected.add(file);
+  }
+  const changedMarkdown = new Set(changedFiles.filter((file) => isMarkdown(file) && !isDocsOnlyPath(file) && !tests.has(file)));
+  if (changedMarkdown.size > 0) {
+    for (const file of testFiles) {
+      if (markdownPathsNamedBy(file, String(readSource(file) ?? ""), changedMarkdown).length > 0) selected.add(file);
+    }
   }
   const sourceExtensions = /\.(?:[cm]?[jt]sx?)$/;
   let importsByTest = null;
@@ -629,8 +649,17 @@ export function selectChangedTests(changedFiles, testFiles, readSource, { maxDir
       selected.add(changed);
       continue;
     }
-    if (!sourceExtensions.test(changed)) continue;
     const dir = path.posix.dirname(changed);
+    const directoryFiles = () => testFiles.filter((file) => {
+      const fileDir = path.posix.dirname(file);
+      return fileDir === dir || fileDir === `${dir}/__tests__`;
+    });
+    if (changedMarkdown.has(changed)) {
+      const near = directoryFiles();
+      if (near.length <= maxDirectoryFiles) for (const file of near) selected.add(file);
+      continue;
+    }
+    if (!sourceExtensions.test(changed)) continue;
     const base = path.posix.basename(changed).replace(sourceExtensions, "");
     const target = withoutExtension(changed);
     // Match the name without its .test.ts suffix, so a change to test.mjs doesn't select every test,
@@ -643,11 +672,8 @@ export function selectChangedTests(changedFiles, testFiles, readSource, { maxDir
     for (const [file, specifiers] of imports()) {
       if (specifiers.has(target)) selected.add(file);
     }
-    const directoryFiles = testFiles.filter((file) => {
-      const fileDir = path.posix.dirname(file);
-      return fileDir === dir || fileDir === `${dir}/__tests__`;
-    });
-    if (directoryFiles.length <= maxDirectoryFiles) for (const file of directoryFiles) selected.add(file);
+    const near = directoryFiles();
+    if (near.length <= maxDirectoryFiles) for (const file of near) selected.add(file);
   }
   return { files: [...selected].sort() };
 }
