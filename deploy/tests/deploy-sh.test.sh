@@ -320,6 +320,16 @@ if selected "ci none"; then
   git -C "$repo" update-ref -d refs/remotes/origin/main
   end
 
+  begin "ci none, --dry-run --wait-ci: doesn't claim it waited"
+  fresh "$commit_b"
+  git -C "$repo" update-ref refs/remotes/origin/main HEAD # pushed
+  run STUB_CI=none -- --dry-run --wait-ci
+  expect_exit 0
+  expect_out "run again with --wait-ci"
+  expect_no_out "None appeared"
+  git -C "$repo" update-ref -d refs/remotes/origin/main
+  end
+
   begin "ci none, workflow state unreadable: falls back to --wait-ci advice"
   fresh "$commit_b"
   git -C "$repo" update-ref refs/remotes/origin/main HEAD # pushed

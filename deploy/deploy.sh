@@ -329,7 +329,7 @@ ci_none_reason() {
   state=$(ci_workflow_state)
   case "$state" in
     active)
-      if $wait_ci; then
+      if $wait_ci && ! $dry_run; then
         echo "None appeared within ${ci_appear_timeout}s, and the Test workflow is active, so GitHub"
         echo "isn't starting runs for this repository: look for a banner on"
         echo "https://github.com/$ci_repo/actions (on 2026-11-24 GitHub paused the repo's"
