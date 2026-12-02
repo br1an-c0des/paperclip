@@ -1,6 +1,8 @@
-# The extended test tier, nightly on main and on demand on any branch: upstream's slower and
-# flakier integration tests, listed in scripts/test-extended.txt. Pushes run only the core tier
-# (test.yml); this catches what the core doesn't cover, a day later at most.
+# The extended test tier, weekly on main and on demand on any branch: upstream's slower and
+# flakier integration tests, listed in scripts/test-extended.txt. Pushes to main run only the core
+# tier (test.yml); this catches what the core doesn't cover, a week later at most. (Weekly, not
+# nightly, since 2026-12-02 to keep the repo's Actions usage down: BRA-210. The file keeps its
+# name so its workflow id and run history stay.)
 #
 # It reports; it doesn't gate. `deploy/deploy.sh` warns when main's latest run of this workflow is
 # red but deploys anyway, and nothing else reads it. Reading a red run (fork/test-core-proposal.md):
@@ -14,15 +16,15 @@
 # GitHub offers a manual run only once this file is on the default branch (main), and runs
 # `schedule` only from main.
 #
-# To run it less often, change the cron below (say, "17 5 * * 1,4" for Mondays and Thursdays).
+# To run it more often, change the cron below (say, "17 5 * * 1,4" for Mondays and Thursdays).
 #
 # Setup steps are test.yml's, with the same pinned actions; keep the two in step.
-name: Extended tier (nightly)
+name: Extended tier (weekly)
 
 on:
   schedule:
-    # Daily, 05:17 UTC (off the hour, when GitHub's scheduler is busiest).
-    - cron: "17 5 * * *"
+    # Mondays, 05:17 UTC (off the hour, when GitHub's scheduler is busiest).
+    - cron: "17 5 * * 1"
   workflow_dispatch:
 
 # The repo is public and the jobs need nothing but a read of the code: no secrets are used.

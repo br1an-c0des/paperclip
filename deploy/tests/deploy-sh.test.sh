@@ -89,7 +89,9 @@ run() {
   local envs=()
   while [ $# -gt 0 ] && [ "$1" != -- ]; do envs+=("$1"); shift; done
   [ "${1:-}" = -- ] && shift
-  out=$(cd "$repo" && env STUB_STATE="$state" PATH="${test_path:-$here/stubs:$PATH}" \
+  # -u BASH_ENV: a BASH_ENV that sets PATH (agent runs have one) would put the real gh
+  # ahead of the stubs in deploy.sh's shell.
+  out=$(cd "$repo" && env -u BASH_ENV STUB_STATE="$state" PATH="${test_path:-$here/stubs:$PATH}" \
     DEPLOY_POLL_INTERVAL=1 DEPLOY_HEALTH_TIMEOUT=3 DEPLOY_BACKUP_MIN_FREE_MB=1 \
     "${envs[@]}" bash deploy/deploy.sh "$@" 2>&1)
   code=$?
@@ -240,20 +242,20 @@ if selected "ci failure"; then
 fi
 
 if selected "extended"; then
-  begin "extended nightly green: says so"
+  begin "extended weekly green: says so"
   fresh "$commit_b"
   run -- --dry-run
   expect_exit 0
-  expect_out "Extended:   main's last nightly run passed (2026-11-23T05:17:00Z, commit abcdef0123)"
+  expect_out "Extended:   main's last weekly run passed (2026-11-23T05:17:00Z, commit abcdef0123)"
   expect_call "^gh run list -R test-owner/test-repo --workflow extended-nightly.yml --branch main --status completed"
   expect_read_only
   end
 
-  begin "extended nightly red: warns with its failed shards, and the deploy goes on"
+  begin "extended weekly red: warns with its failed shards, and the deploy goes on"
   fresh "$commit_b"
   run STUB_EXTENDED=failure -- --dry-run
   expect_exit 0
-  expect_out "WARNING: main's last nightly extended run didn't pass (failure"
+  expect_out "WARNING: main's last weekly extended run didn't pass (failure"
   expect_out "Extended tier, shard 2/6: failure"
   expect_out "Deploying anyway"
   expect_out "CI:         passed"
@@ -261,15 +263,15 @@ if selected "extended"; then
   expect_read_only
   end
 
-  begin "extended nightly missing or gh failing: says so and goes on"
+  begin "extended weekly missing or gh failing: says so and goes on"
   fresh "$commit_b"
   run STUB_EXTENDED=none -- --dry-run
   expect_exit 0
-  expect_out "no finished nightly run on main yet"
+  expect_out "no finished weekly run on main yet"
   fresh "$commit_b"
   run STUB_EXTENDED=error -- --dry-run
   expect_exit 0
-  expect_out "couldn't check main's nightly extended run"
+  expect_out "couldn't check main's weekly extended run"
   end
 
 fi
@@ -282,6 +284,51 @@ if selected "ci none"; then
   expect_out "no Test workflow run"
   expect_out "push it first"
   expect_read_only
+  end
+
+  begin "ci none, pushed: suggests --wait-ci and a dispatch for other branches"
+  fresh "$commit_b"
+  git -C "$repo" update-ref refs/remotes/origin/main HEAD # pushed
+  run STUB_CI=none --
+  expect_exit 1
+  expect_out "no Test workflow run"
+  expect_out "run again with --wait-ci"
+  expect_out "gh workflow run test.yml -R test-owner/test-repo --ref <branch>"
+  expect_read_only
+  git -C "$repo" update-ref -d refs/remotes/origin/main
+  end
+
+  begin "ci none, workflow disabled: says so and how to enable it"
+  fresh "$commit_b"
+  git -C "$repo" update-ref refs/remotes/origin/main HEAD # pushed
+  run STUB_CI=none STUB_WORKFLOW_STATE=disabled_manually --
+  expect_exit 1
+  expect_out "The Test workflow is disabled_manually on GitHub"
+  expect_out "gh workflow enable test.yml -R test-owner/test-repo"
+  expect_read_only
+  git -C "$repo" update-ref -d refs/remotes/origin/main
+  end
+
+  begin "ci none, --wait-ci: stops waiting when no run appears, and points at the Actions tab"
+  fresh "$commit_b"
+  git -C "$repo" update-ref refs/remotes/origin/main HEAD # pushed
+  run STUB_CI=none DEPLOY_CI_APPEAR_TIMEOUT=2 DEPLOY_CI_POLL_INTERVAL=1 -- --wait-ci
+  expect_exit 1
+  expect_out "None appeared within 2s"
+  expect_out "https://github.com/test-owner/test-repo/actions"
+  expect_no_call "^docker compose up"
+  git -C "$repo" update-ref -d refs/remotes/origin/main
+  end
+
+  begin "ci none, workflow state unreadable: falls back to --wait-ci advice"
+  fresh "$commit_b"
+  git -C "$repo" update-ref refs/remotes/origin/main HEAD # pushed
+  run STUB_CI=none STUB_WORKFLOW_STATE=error --
+  expect_exit 1
+  expect_out "run again with --wait-ci"
+  expect_out "Couldn't read the Test workflow's state"
+  expect_read_only
+  git -C "$repo" update-ref -d refs/remotes/origin/main
   end
 fi
 

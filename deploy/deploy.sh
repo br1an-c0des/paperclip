@@ -8,7 +8,7 @@
 #   deploy/deploy.sh --dry-run         report what each stage would do; changes nothing
 #   deploy/deploy.sh --rebuild         rebuild the core image even if one exists for this commit
 #   deploy/deploy.sh --wait-ci         wait for HEAD's CI run to finish instead of stopping
-#                                      (CI's Test workflow gates; main's nightly extended
+#                                      (CI's Test workflow gates; main's weekly extended
 #                                      test run only warns when red)
 #   deploy/deploy.sh --skip-ci         deploy without a green CI run (prints a warning)
 #   deploy/deploy.sh --backed-up       you took your own backup: skip the automatic one
@@ -25,6 +25,8 @@
 #   DEPLOY_BACKUP_MIN_FREE_MB  free space to leave beyond the database's size (default 1024)
 #   DEPLOY_HEALTH_TIMEOUT      seconds to wait for /api/health after the restart (default 300)
 #   DEPLOY_CI_TIMEOUT          seconds --wait-ci waits for the CI run (default 3600)
+#   DEPLOY_CI_APPEAR_TIMEOUT   seconds --wait-ci waits for a run to appear at all
+#                              (default 300)
 #   DEPLOY_PRUNE               1 (default): after a verified deploy, remove old
 #                              paperclip-core tags and old build cache; 0: don't
 #   DEPLOY_PRUNE_CACHE_HOURS   build cache older than this is pruned (default 168)
@@ -85,6 +87,7 @@ backup_keep=${DEPLOY_BACKUP_KEEP:-10}
 min_free_mb=${DEPLOY_BACKUP_MIN_FREE_MB:-1024}
 health_timeout=${DEPLOY_HEALTH_TIMEOUT:-300}
 ci_timeout=${DEPLOY_CI_TIMEOUT:-3600}
+ci_appear_timeout=${DEPLOY_CI_APPEAR_TIMEOUT:-300}
 prune=${DEPLOY_PRUNE:-1}
 prune_cache_hours=${DEPLOY_PRUNE_CACHE_HOURS:-168}
 # Seconds between polls of CI and /api/health (the tests set it to 1).
@@ -98,8 +101,8 @@ state_file=$backup_dir/last-deploy.env
 auto_manifest=$backup_dir/.automatic-dumps
 auto_dump_pattern='^paperclip-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{4}\.dump$'
 
-for setting in backup_keep min_free_mb health_timeout ci_timeout poll_interval ci_poll_interval \
-    prune_cache_hours; do
+for setting in backup_keep min_free_mb health_timeout ci_timeout ci_appear_timeout poll_interval \
+    ci_poll_interval prune_cache_hours; do
   case "${!setting}" in
     ''|*[!0-9]*) echo "deploy.sh: $setting must be a whole number, got '${!setting}'." >&2; exit 2 ;;
   esac
@@ -293,10 +296,15 @@ ci_lookup() {
   fi
 }
 
-# Polls until the run exists and has finished, or DEPLOY_CI_TIMEOUT passes.
+# Polls until the run exists and has finished, or DEPLOY_CI_TIMEOUT passes. When
+# no run has appeared after DEPLOY_CI_APPEAR_TIMEOUT, it stops waiting: GitHub
+# creates a run within seconds of a push, so by then none is coming.
 ci_wait() {
   local waited=0
   while [ "$ci_status" != completed ] && [ "$waited" -lt "$ci_timeout" ]; do
+    if [ "$ci_status" = none ] && [ "$waited" -ge "$ci_appear_timeout" ]; then
+      return 0
+    fi
     if [ "$ci_status" = none ]; then
       echo "            waiting for a CI run to appear (${waited}s of ${ci_timeout}s)"
     else
@@ -306,6 +314,42 @@ ci_wait() {
     waited=$((waited + ci_poll_interval))
     ci_lookup || return 1
   done
+}
+
+# Why a pushed commit may have no Test run: the workflow's state on GitHub
+# (active, disabled_manually, disabled_inactivity, ...), or "unknown" when gh
+# can't read it.
+ci_workflow_state() {
+  gh api "repos/$ci_repo/actions/workflows/test.yml" --jq .state 2>/dev/null || echo unknown
+}
+
+# The lines explaining a missing run for a pushed commit.
+ci_none_reason() {
+  local state
+  state=$(ci_workflow_state)
+  case "$state" in
+    active)
+      if $wait_ci; then
+        echo "None appeared within ${ci_appear_timeout}s, and the Test workflow is active, so GitHub"
+        echo "isn't starting runs for this repository: look for a banner on"
+        echo "https://github.com/$ci_repo/actions (on 2026-11-24 GitHub paused the repo's"
+        echo "workflows for heavy usage; a maintainer re-enables them there)."
+      else
+        echo "It's pushed, so CI may not have started yet: run again with --wait-ci to wait for it."
+      fi
+      echo "Test runs on pushes to main; for a commit on another branch, start one with:"
+      echo "  gh workflow run test.yml -R $ci_repo --ref <branch>"
+      ;;
+    unknown)
+      echo "It's pushed, so CI may not have started yet: run again with --wait-ci to wait for it."
+      echo "(Couldn't read the Test workflow's state: gh api repos/$ci_repo/actions/workflows/test.yml)"
+      ;;
+    *)
+      echo "The Test workflow is $state on GitHub, so no run will start. Enable it with"
+      echo "  gh workflow enable test.yml -R $ci_repo"
+      echo "and start a run with: gh workflow run test.yml -R $ci_repo --ref main"
+      ;;
+  esac
 }
 
 ci_failed_jobs() {
@@ -337,7 +381,7 @@ ci_gate() {
         if [ -z "$(git branch -r --contains "$commit" 2>/dev/null)" ]; then
           problem+=$'\n'"No remote branch has this commit (as of the last fetch): push it first."
         else
-          problem+=$'\n'"It's pushed, so CI may not have started yet: run again with --wait-ci to wait for it."
+          problem+=$'\n'"$(ci_none_reason)"
         fi
       elif [ "$ci_status" != completed ]; then
         problem="CI for $commit is still running ($ci_status): $ci_run_url"
@@ -370,10 +414,10 @@ ci_gate() {
 }
 
 # Reports main's latest finished run of the extended test tier
-# (.github/workflows/extended-nightly.yml). It never stops a deploy: the extended
-# tier reports, it doesn't gate (fork/test-core-proposal.md). A red run gets a
-# warning naming its failed shards, so you can check they're not about what
-# you're deploying.
+# (.github/workflows/extended-nightly.yml, weekly since 2026-12-02). It never
+# stops a deploy: the extended tier reports, it doesn't gate
+# (fork/test-core-proposal.md). A red run gets a warning naming its failed
+# shards, so you can check they're not about what you're deploying.
 extended_report() {
   local line conclusion created sha id url
   if [ -z "${ci_repo:-}" ]; then
@@ -384,20 +428,20 @@ extended_report() {
       --json conclusion,createdAt,headSha,databaseId,url \
       --jq '.[0] | select(.) | [(if (.conclusion // "") == "" then "-" else .conclusion end), .createdAt, .headSha[0:10], (.databaseId | tostring), .url] | join(" ")' \
       2>/dev/null); then
-    echo "Extended:   couldn't check main's nightly extended run (gh run list failed); not a blocker"
+    echo "Extended:   couldn't check main's weekly extended run (gh run list failed); not a blocker"
     return 0
   fi
   if [ -z "$line" ]; then
-    echo "Extended:   no finished nightly run on main yet"
+    echo "Extended:   no finished weekly run on main yet"
     return 0
   fi
   read -r conclusion created sha id url <<<"$line"
   if [ "$conclusion" = success ]; then
-    echo "Extended:   main's last nightly run passed ($created, commit $sha)"
+    echo "Extended:   main's last weekly run passed ($created, commit $sha)"
     return 0
   fi
   {
-    echo "Extended:   WARNING: main's last nightly extended run didn't pass ($conclusion, $created, commit $sha):"
+    echo "Extended:   WARNING: main's last weekly extended run didn't pass ($conclusion, $created, commit $sha):"
     echo "            $url"
     gh run view "$id" -R "$ci_repo" --json jobs \
       --jq '.jobs[] | select(.conclusion != "success" and .conclusion != "skipped" and .conclusion != "") | "  - \(.name): \(.conclusion)"' \

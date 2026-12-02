@@ -6,6 +6,8 @@
 # deploy.sh's --jq expression would. The extended tier's nightly run (a `gh run
 # list` for extended-nightly.yml) answers from STUB_EXTENDED instead, without
 # using up a STUB_CI state: success (the default), failure, none or error.
+# `gh api .../actions/workflows/test.yml` answers the workflow's state from
+# STUB_WORKFLOW_STATE: active (the default), any other state, or error.
 set -euo pipefail
 state=${STUB_STATE:?}
 printf 'gh %s\n' "$*" >> "$state/calls.log"
@@ -34,6 +36,12 @@ case "$1 $2" in
       none) ;;
       success|failure|cancelled) echo "completed ${seq[$idx]} 101 $url" ;;
       *) echo "${seq[$idx]} - 101 $url" ;;
+    esac
+    ;;
+  "api "*)
+    case "${STUB_WORKFLOW_STATE:-active}" in
+      error) echo "HTTP 403: Resource not accessible by personal access token" >&2; exit 1 ;;
+      *) echo "${STUB_WORKFLOW_STATE:-active}" ;;
     esac
     ;;
   "run view")
