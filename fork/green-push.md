@@ -24,8 +24,10 @@ corepack pnpm test:quick
    `package.json`, the lockfile or a root `tsconfig*.json`, which no package filter picks up.
 2. **`test:quick`** runs the tests your change touches, by name and import. Name matching skips
    generic file names (`index`, `test`, `config`, `run` and the rest of `genericNames` in
-   `scripts/test.mjs`), which would otherwise select dozens of unrelated tests. Unless the change is
-   only Markdown, it also runs the whole-app checks listed under `alwaysQuick` in
+   `scripts/test.mjs`), which would otherwise select dozens of unrelated tests. Markdown that
+   isn't docs-only (below) selects the tests that name it, and any Markdown change runs
+   `cli-invocation-safety`, which reads every Markdown file. Unless the change is docs-only, it
+   also runs the whole-app checks listed under `alwaysQuick` in
    `scripts/test-tiers.json` (~40 s): OpenAPI route coverage, the issue-detail golden file, and the
    route access scan. Name and import rules never select them, and they caused two of the three
    red runs a local check could have caught. A new test that checks the whole app belongs in that
@@ -39,7 +41,7 @@ corepack pnpm hooks:install
 ```
 
 - **What it checks:** the commits being pushed, so pushing `main` after a merge tests the merged
-  range. A push that changes only Markdown skips both checks.
+  range. A docs-only push (below) skips both checks.
 - **It covers every worktree:** the setting lives in `.git/config`, which all worktrees share, so
   agents' pushes are checked too. A worktree without `node_modules` gets a blocked push telling it
   to install first.
@@ -65,7 +67,15 @@ corepack pnpm hooks:install
 | Test infrastructure (`scripts/test.mjs`, `scripts/test-tiers.json`, vitest configs) | `corepack pnpm test:runner`, and `node scripts/test.mjs --dry-run --tier thorough --shard 1/10` to check every file still lands in exactly one shard. |
 | Shared code that dormant areas use | The opt-in files concerned (`corepack pnpm test:optin`, or a `--files` list). Push runs don't include them; the weekly opt-in run does, after the fact. |
 | A `Dockerfile`, `deploy/docker-compose.yml`, a `package.json` or the lockfile | Nothing extra: CI builds the Docker images for such a push, which adds about 11 minutes to its run. |
-| Only Markdown | Nothing. CI still runs, and that's fine. |
+| Only docs (`node scripts/docs-only.mjs --base main` exits 0) | Nothing: the hook skips it, and the branch merges after review alone. The push to `main` still gets a Test run. |
+| Markdown that isn't docs-only (`skills/`, `packages/`, `server/`, `doc/CLI.md`, or a line mentioning `paperclipai`) | The usual checks: it ships, or a core test reads it. |
+| What counts as docs-only (`scripts/docs-only.mjs`) | `corepack pnpm test:runner`: its guard test fails when a core test names a Markdown file the rule lets through. |
+
+**Docs-only** ([BRA-225](/BRA/issues/BRA-225)) has one definition, in `scripts/docs-only.mjs`.
+Every file must be Markdown in a prose location: repo-root `*.md`, `deploy/*.md`, or `*.md` under
+`fork/`, `doc/`, `docs/`, `ui-new/docs/` or `.claude/skills/`. Markdown a core test reads
+(`doc/CLI.md`, `doc/DATABASE.md`) doesn't count. Nor does a change that adds a line a test reading
+every Markdown file can fail on: for `cli-invocation-safety`, a line mentioning `paperclipai`.
 
 ## New or changed tests
 
@@ -91,6 +101,9 @@ corepack pnpm hooks:install
 - **Merge into `main` only after a green Test run on the branch's final commit**, started by hand
   once (`gh workflow run test.yml -R br1an-c0des/paperclip --ref <branch>`), then push `main`. Its
   run should be the same tree passing again. When GitHub can't run, the local checks are the gate.
+- **A docs-only branch** (`node scripts/docs-only.mjs --base main <branch>` exits 0) needs the
+  review only: no `test:quick` and no branch run. Say in the merge's task that the docs-only
+  exception was the gate. The push to `main` gets its run as usual, and a deploy still waits for it.
 
 ## When a run fails anyway
 

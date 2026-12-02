@@ -109,10 +109,28 @@ The suite runs in tiers through `scripts/test.mjs`. Only the **core** tier gates
   merge base with `main` (`--changed <ref>` for another base). The pre-push hook runs it after a
   typecheck of the packages the push changed, never the whole workspace (about 6.5 GB and the
   Runner's `cargo check`), which every Test run on GitHub typechecks. A change to a root
-  `package.json`, the lockfile or a root `tsconfig*.json` gets a note saying so. The hook is on
+  `package.json`, the lockfile or a root `tsconfig*.json` gets a note saying so. A docs-only push
+  (below) runs nothing. The hook is on
   only in a clone that ran `corepack pnpm hooks:install`; agents' worktrees on server1 don't have
   it, so agents run `test:quick` themselves before handing work in. `ui-new` has its own
   `typecheck` and `test` (Common commands).
+- **Docs-only changes** ([BRA-225](/BRA/issues/BRA-225)): `scripts/docs-only.mjs` holds the one
+  definition, which the pre-push hook, `test:quick` and the merge gate share. A change is docs-only
+  when every file it touches is Markdown in a prose location and no added line trips a Markdown
+  scanner.
+  - **Prose locations:** repo-root `*.md`, `deploy/*.md`, and `*.md` under `fork/`, `doc/`, `docs/`,
+    `ui-new/docs/` and `.claude/skills/`. The exceptions are Markdown a core test reads
+    (`doc/CLI.md`, `doc/DATABASE.md`: `readByCoreTests`).
+  - **Not docs-only:** Markdown that ships or that tests read (`skills/`, `packages/`, `server/`,
+    `cli/`, `maps/`, `releases/`, …), and any other file. `test:quick` treats that Markdown like
+    code: it runs the `alwaysQuick` checks and the tests that name the file.
+  - **Markdown scanners** (`markdownScanners`) are core tests that read every Markdown file. Today
+    that's `cli-invocation-safety.test.ts`. A docs file whose diff adds a line one can fail on (for
+    that test, one mentioning `paperclipai`) isn't docs-only.
+  - **The guard test** (`scripts/__tests__/docs-only.test.mjs`, in `test:runner`) fails when a core
+    test names a docs-only Markdown file.
+  - **To check a branch:** `node scripts/docs-only.mjs --base main <branch>` exits 0 and lists the
+    files when the branch is docs-only. It exits 1 and lists the files that aren't, with why.
 - **Particular files:** `corepack pnpm test:file <file or directory>… [-- <vitest args>]`, not bare
   `vitest run`: it runs them through `scripts/test.mjs`, under the lock and the worker cap, whatever
   their tier. Paths are relative to where you run it.
@@ -147,14 +165,19 @@ The suite runs in tiers through `scripts/test.mjs`. Only the **core** tier gates
      The run's `headSha` must be the branch's head (`git rev-parse <branch>`). A commit added after
      the run needs a new one, so start it only when the branch is done.
 
+  **A docs-only branch** (`node scripts/docs-only.mjs --base main <branch>` exits 0) needs step 1
+  only: no `test:quick` and no Test run on GitHub. The push to `main` still gets its own Test run,
+  so a deploy still waits for a green one. Say in the merge's task that the docs-only exception was
+  the gate.
+
   No full local checks per branch. Fix a failure on the branch, not on `main`
   (`gh run view <id> -R br1an-c0des/paperclip --log-failed`). For a branch that changes the run
   lifecycle, heartbeat, workspaces or recovery, also run the extended tier once on GitHub
   (`gh workflow run extended-nightly.yml -R br1an-c0des/paperclip --ref <branch>`). Read the
   result; don't chase it.
 - **When GitHub can't run** (no run within 5 minutes, a pause, an outage), the local checks are the
-  merge gate again, on the branch's final commit, under the machine lock. Say in the merge's task
-  which gate the branch passed.
+  merge gate again, on the branch's final commit, under the machine lock (a docs-only branch still
+  needs only the review). Say in the merge's task which gate the branch passed.
 - **The local checks** (`test.yml`'s jobs, in order; about 10 min, under the machine lock): the
   fallback gate, and how to reproduce a red run locally.
   1. `corepack pnpm typecheck` (the whole workspace) and `corepack pnpm test:runner` (the CI

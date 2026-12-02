@@ -21,7 +21,9 @@
 //     falls back to the merge base with main.
 //   So pushing `main` after a merge tests the merged range, where `test:quick` alone would see
 //   nothing changed since main.
-// When every file changed in every pushed range is Markdown (*.md), it runs nothing.
+// When every pushed range is docs-only (scripts/docs-only.mjs: Markdown in prose locations, no
+// added line a Markdown scanner can fail on), it runs nothing. Markdown elsewhere (skills/,
+// packages/, server/…) or that a core test reads gets the checks like any other change.
 //
 // What it tests: the checks run on the working tree, not on the pushed commits. So:
 //   - A pushed commit that isn't HEAD (`git push origin other-branch`, `git push origin HEAD~1:x`)
@@ -39,7 +41,7 @@
 //     instead of waiting for it.
 //   - PAPERCLIP_PREPUSH_LOCK=<path> takes another lock file; PAPERCLIP_PREPUSH_LOCK=off takes none.
 //   - Without `flock` on PATH it warns and runs the checks unlocked.
-//   - A push with nothing to check (Markdown only, a bypass, deletions, a ref that isn't HEAD)
+//   - A push with nothing to check (docs only, a bypass, deletions, a ref that isn't HEAD)
 //     never touches the lock.
 //   The lock is released before the hook returns, so it isn't held while git sends the push.
 //
@@ -47,13 +49,14 @@
 // For the hook's own tests, PAPERCLIP_PREPUSH_CHECK_COMMAND names a program run in place of each
 // check, as `<program> <check name> <command> <args...>`.
 //
-// The decisions (parsing git's input, the ranges, the Markdown rule, what to run, which lock) are
+// The decisions (parsing git's input, the ranges, the docs-only rule, what to run, which lock) are
 // the pure functions exported below; the git calls and processes are at the end.
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
+import { docsOnlyProblems, isDocsOnly, parseAddedLines } from "./docs-only.mjs";
 import { flockAvailable, formatDuration, lockDecision, lockHeldByAncestor, lockHeldVar, takeLock } from "./test-lock.mjs";
 
 export { defaultLockFile, formatDuration } from "./test-lock.mjs";
@@ -73,10 +76,6 @@ export function parsePushLines(text) {
     const [localRef, localSha, remoteRef, remoteSha] = fields;
     return { localRef, localSha, remoteRef, remoteSha };
   });
-}
-
-export function isMarkdown(file) {
-  return /\.md$/i.test(file);
 }
 
 /** Root files every package's typecheck reads. The changed-package typecheck doesn't cover a
@@ -132,6 +131,7 @@ export function pushRanges(updates, repo) {
  * to run in order. `repo` is pushRanges' plus:
  *   head: the HEAD commit;
  *   changedFiles(base, local): the files that differ between two commits;
+ *   addedLines(base, local, files): the lines added to those files, as a Map by file;
  *   dirtyFiles(): tracked files with uncommitted changes.
  */
 export function planPush(updates, repo, env) {
@@ -146,18 +146,28 @@ export function planPush(updates, repo, env) {
     return plan;
   }
   const needChecks = [];
-  let markdownFiles = 0;
+  let docsFiles = 0;
   for (const range of ranges) {
     const changed = range.base ? repo.changedFiles(range.base, range.local) : null;
-    if (changed && changed.every(isMarkdown)) markdownFiles += changed.length;
-    else needChecks.push({ ...range, changed });
+    if (changed && changed.length === 0) continue;
+    if (changed && isDocsOnly(changed)) {
+      const added = repo.addedLines(range.base, range.local, changed);
+      const problems = docsOnlyProblems(changed, (file) => added.get(file) ?? []);
+      if (problems.length === 0) {
+        docsFiles += changed.length;
+        continue;
+      }
+      for (const { file, reason } of problems) plan.notes.push(`Not docs-only: ${file} ${reason}.`);
+    }
+    needChecks.push({ ...range, changed });
   }
-  if (needChecks.length === 0 && markdownFiles === 0) {
+  if (needChecks.length === 0 && docsFiles === 0) {
     plan.notes.push("No files change in the pushed range: nothing to check.");
     return plan;
   }
   if (needChecks.length === 0) {
-    plan.notes.push(`Only Markdown changed (${markdownFiles} file${markdownFiles === 1 ? "" : "s"}): skipping the typecheck and tests.`);
+    plan.notes.push(`Only docs changed (${docsFiles} Markdown file${docsFiles === 1 ? "" : "s"} in prose locations, `
+      + "scripts/docs-only.mjs): skipping the typecheck and tests.");
     return plan;
   }
   const head = repo.head;
@@ -252,6 +262,11 @@ function gitRepo(root) {
       return result.ok && result.out ? result.out : null;
     },
     changedFiles: (base, local) => lines(["diff", "--name-only", "--no-renames", base, local]),
+    addedLines: (base, local, files) => {
+      const result = git(root, ["diff", "-U0", "--no-renames", "--no-color", base, local, "--", ...files]);
+      if (!result.ok) throw new Error(`git diff ${base} ${local} failed`);
+      return parseAddedLines(result.out);
+    },
     dirtyFiles: () => lines(["status", "--porcelain", "--untracked-files=no"]).map((line) => line.slice(3)),
   };
 }
