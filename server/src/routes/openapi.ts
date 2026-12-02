@@ -6219,7 +6219,7 @@ registry.registerPath({
   path: "/api/approvals/{id}/reject",
   tags: ["approvals"],
   summary: "Reject an approval",
-  description: "A budget_override_required approval can't be decided here: it returns 409 with code budget_override_decided_by_incident, and the board resolves its budget incident instead (POST /api/companies/{companyId}/budget-incidents/{incidentId}/resolve), which settles the approval too.",
+  description: "A budget_override_required approval can't be decided here: it returns 409 with code budget_override_decided_by_incident, and the board resolves its budget incident instead (POST /api/companies/{companyId}/budget-incidents/{incidentId}/resolve), which settles the approval too. Rejecting a permission_request that names a task posts \"Permission request denied: <summary>.\" on that task, with the decision note, which wakes its assignee.",
   request: {
     params: z.object({ id: z.string() }),
     body: jsonBody(resolveApprovalSchema),
