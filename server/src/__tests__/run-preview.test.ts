@@ -491,6 +491,39 @@ describe.skipIf(!recoveryPostgresSupport.supported)("run preview: what an agent'
     expect(previewed.manifest.skills).toEqual(ran.skills);
   }, 90_000);
 
+  it("says no run would start on a finished or reassigned task, and still previews an open one", async () => {
+    const seeded = await seed();
+    const otherAgentId = randomUUID();
+    await db.insert(agents).values({
+      id: otherAgentId, companyId: seeded.companyId, name: "M7 test other agent", status: "idle", adapterType: "claude_local",
+      adapterConfig: { engine: "cli", command: fakeClaude }, runtimeConfig: {}, permissions: {},
+    });
+    const task = async (status: string, assigneeAgentId: string | null) => {
+      const id = randomUUID();
+      await db.insert(issues).values({
+        id, companyId: seeded.companyId, title: `M7 test ${status} task`, description: "Count the ledger.",
+        status, assigneeAgentId, responsibleUserId: seeded.userId,
+      });
+      await db.insert(issueComments).values({ companyId: seeded.companyId, issueId: id, authorUserId: seeded.userId, body: "M7 test comment" });
+      return id;
+    };
+    const done = await task("done", seeded.agentId);
+    const cancelled = await task("cancelled", seeded.agentId);
+    const reassigned = await task("todo", otherAgentId);
+    const unassigned = await task("todo", null);
+    const open = await task("todo", seeded.agentId);
+
+    for (const kind of ["assignment", "comment"] as const) {
+      expect(await preview(seeded, { issueId: done, kind })).toEqual({ supported: false, noRun: true, reason: "task_done" });
+      expect(await preview(seeded, { issueId: cancelled, kind })).toEqual({ supported: false, noRun: true, reason: "task_cancelled" });
+      expect(await preview(seeded, { issueId: reassigned, kind })).toEqual({ supported: false, noRun: true, reason: "task_reassigned" });
+      expect(await preview(seeded, { issueId: unassigned, kind })).toEqual({ supported: false, noRun: true, reason: "task_reassigned" });
+      const previewed = await preview(seeded, { issueId: open, kind });
+      expect(previewed.supported).toBe(true);
+      if (previewed.supported) expect(previewed.prompt).toMatchObject({ kind, issueId: open });
+    }
+  }, 120_000);
+
   it("says so for another adapter, the ACP engine and the Runner", async () => {
     const other = await seed({ adapterType: "codex_local" });
     expect(await preview(other)).toEqual({ supported: false, reason: "not_claude_local" });

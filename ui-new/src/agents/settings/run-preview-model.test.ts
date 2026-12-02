@@ -13,6 +13,7 @@ import {
   credentialValue,
   engineValue,
   instructionsValue,
+  noRunText,
   previewManifest,
   projectChoices,
   projectKey,
@@ -39,6 +40,23 @@ describe("a preview that isn't available", () => {
   it("has no manifest", () => {
     expect(previewManifest({ supported: false, reason: "runner" })).toBeNull();
     expect(previewManifest(undefined)).toBeNull();
+  });
+});
+
+describe("a task no run would start on", () => {
+  it("says why for each reason, and nothing for other previews", () => {
+    expect(noRunText({ supported: false, noRun: true, reason: "task_done" })).toBe("No run would start: this task is done.");
+    expect(noRunText({ supported: false, noRun: true, reason: "task_cancelled" })).toBe("No run would start: this task is cancelled.");
+    expect(noRunText({ supported: false, noRun: true, reason: "task_reassigned" })).toBe(
+      "No run would start: this task isn't assigned to this agent.",
+    );
+    expect(noRunText({ supported: false, noRun: true, reason: "something_new" } as never)).toBe("No run would start on this task.");
+    expect(noRunText({ supported: false, reason: "runner" })).toBeNull();
+    expect(noRunText(undefined)).toBeNull();
+  });
+
+  it("has no manifest", () => {
+    expect(previewManifest({ supported: false, noRun: true, reason: "task_done" })).toBeNull();
   });
 });
 

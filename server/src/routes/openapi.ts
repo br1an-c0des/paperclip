@@ -4211,6 +4211,12 @@ const claudeRunPreviewSchema = z.union([
     supported: z.literal(false),
     reason: z.enum(["not_claude_local", "not_cli_engine", "runner", "remote_target"]),
   }),
+  // No run would start on the asked-about task: it's finished or isn't the agent's.
+  z.object({
+    supported: z.literal(false),
+    noRun: z.literal(true),
+    reason: z.enum(["task_done", "task_cancelled", "task_reassigned"]),
+  }),
 ]);
 
 registry.registerPath({
@@ -4226,6 +4232,8 @@ registry.registerPath({
     "`chat_turn` on the latest message of one of the agent's chats. Worked out read-only: nothing is started, written or minted, " +
     "and the task's registered secrets are decrypted on the server only, to redact its text. " +
     "`supported: false` for other adapters, the ACP engine, the Runner and remote targets. " +
+    "`supported: false` with `noRun: true` when no run would start on `issueId` (its `reason`: the task is done, cancelled or " +
+    "not assigned to this agent), with no manifest. " +
     "422 with `code` `not_a_chat` (a `chat_turn` on a task that isn't one of the agent's chats) or `no_comment` (nothing to wake on).",
   request: {
     params: z.object({ id: z.string() }),

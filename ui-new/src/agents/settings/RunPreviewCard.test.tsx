@@ -344,4 +344,18 @@ describe("What runs get: the prompt", () => {
     fireEvent.change(screen.getByLabelText("Kind"), { target: { value: "comment" } });
     expect(await screen.findByText("No comments on this task yet, so nothing to wake on.")).toBeTruthy();
   });
+
+  it("says why no run would start on a finished task, in place of the prompt and not as an error", async () => {
+    api.runPreview.mockImplementation((_id: string, query: { issueId?: string | null }) =>
+      Promise.resolve(query.issueId
+        ? { supported: false, noRun: true, reason: "task_done" }
+        : { ...noProject, prompt: draft("no_task", null, [briefSection("null")]) }));
+    mount();
+    await pickTask(/Fix the signup form/);
+    expect(await screen.findByText("No run would start: this task is done.")).toBeTruthy();
+    expect(screen.queryByText(/Couldn't draft the prompt/)).toBeNull();
+    expect(screen.queryByText(/Not available/)).toBeNull();
+    // The rows above stay: the agent's runs are still sealed.
+    expect(row("Session")).toBe("Each new task starts a fresh session; later wakes on the same task resume it");
+  });
 });
