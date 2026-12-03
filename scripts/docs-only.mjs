@@ -22,11 +22,13 @@
 // docs-only-by-path change that adds such a line isn't docs-only. test:quick selects these tests
 // for any Markdown change.
 //
-// CLI: node scripts/docs-only.mjs [--base <ref>] [<ref>]
+// CLI: node scripts/docs-only.mjs [--base <ref> | --since <commit>] [<ref>]
 //   Compares <ref> (default HEAD) with its merge base with --base (default main), committed changes
-//   only. Exits 0 and lists the files when the change is docs-only; exits 1 and lists the files
-//   that aren't, with the reason, when it isn't (an empty change isn't docs-only); exits 2 on a
-//   usage or git error.
+//   only. --since compares it with <commit> directly instead (git diff <commit> <ref>, no merge
+//   base): test.yml's docs-only gate uses it for a push to main, with the branch's previous tip in
+//   a shallow fetch that has no history to find a merge base in. Exits 0 and lists the files when
+//   the change is docs-only; exits 1 and lists the files that aren't, with the reason, when it
+//   isn't (an empty change isn't docs-only); exits 2 on a usage or git error.
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -166,13 +168,21 @@ function git(args, cwd) {
 export function parseCliArgs(argv) {
   const options = { base: "main", ref: "HEAD" };
   const positional = [];
+  let baseGiven = false;
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     if (arg === "--base") {
       options.base = argv[++index];
       if (!options.base) throw new Error("--base needs a ref");
+      baseGiven = true;
     } else if (arg.startsWith("--base=")) {
       options.base = arg.slice("--base=".length);
+      baseGiven = true;
+    } else if (arg === "--since") {
+      options.since = argv[++index];
+      if (!options.since) throw new Error("--since needs a commit");
+    } else if (arg.startsWith("--since=")) {
+      options.since = arg.slice("--since=".length);
     } else if (arg === "-h" || arg === "--help") {
       options.help = true;
     } else if (arg.startsWith("-")) {
@@ -182,11 +192,12 @@ export function parseCliArgs(argv) {
     }
   }
   if (positional.length > 1) throw new Error("give at most one ref");
+  if (baseGiven && options.since !== undefined) throw new Error("give --base or --since, not both");
   if (positional.length === 1) options.ref = positional[0];
   return options;
 }
 
-const usage = "usage: node scripts/docs-only.mjs [--base <ref>] [<ref>]   (defaults: --base main, HEAD)";
+const usage = "usage: node scripts/docs-only.mjs [--base <ref> | --since <commit>] [<ref>]   (defaults: --base main, HEAD)";
 
 export function main(argv, { cwd = process.cwd(), out = console.log, err = console.error } = {}) {
   let options;
@@ -201,19 +212,23 @@ export function main(argv, { cwd = process.cwd(), out = console.log, err = conso
     return 0;
   }
   let files;
-  let mergeBase;
+  let from;
   let addedByFile = null;
   try {
-    mergeBase = git(["merge-base", options.base, options.ref], cwd).trim();
-    files = git(["diff", "--name-only", "--no-renames", mergeBase, options.ref], cwd).split("\n").filter(Boolean);
+    from = options.since !== undefined
+      ? git(["rev-parse", "--verify", "--quiet", `${options.since}^{commit}`], cwd).trim()
+      : git(["merge-base", options.base, options.ref], cwd).trim();
+    files = git(["diff", "--name-only", "--no-renames", from, options.ref], cwd).split("\n").filter(Boolean);
     if (isDocsOnly(files)) {
-      addedByFile = parseAddedLines(git(["diff", "-U0", "--no-renames", "--no-color", mergeBase, options.ref, "--", ...files], cwd));
+      addedByFile = parseAddedLines(git(["diff", "-U0", "--no-renames", "--no-color", from, options.ref, "--", ...files], cwd));
     }
   } catch (error) {
     err(`docs-only: ${error.message}`);
     return 2;
   }
-  const since = `since ${options.base} (merge base ${mergeBase.slice(0, 10)})`;
+  const since = options.since !== undefined
+    ? `since ${from.slice(0, 10)}`
+    : `since ${options.base} (merge base ${from.slice(0, 10)})`;
   if (files.length === 0) {
     out(`not docs-only: no files changed in ${options.ref} ${since}.`);
     return 1;

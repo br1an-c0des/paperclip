@@ -67,6 +67,25 @@ minutes), the local checks in CLAUDE.md are the gate instead. Its jobs:
   (`deploy.sh`, its README and tests) doesn't count. A job gates it, so every run still reports;
   `scripts/__tests__/image-gate.test.mjs` tests the gate.
 
+**Docs-only pushes to `main`** ([BRA-226](/BRA/issues/BRA-226)) skip the typecheck, ui-new and
+core jobs, so their run is green in about a minute. The `changes` job decides ("Decide whether to
+skip the tests") and writes the decision and its reason to the run's page. It skips them only when
+all of these hold:
+
+- the run is for a push to `main`. A run started by hand, on a branch or on `main`, always runs in
+  full;
+- the push's previous tip (`before`) can be fetched, and every change between it and the pushed
+  commit is docs-only, judged by `before`'s own `scripts/docs-only.mjs --since <before>`;
+- `before`'s newest Test run (the run `deploy.sh` would check for it) completed with `success`. The
+  job reads it through the API with `actions: read` and the run's own token.
+
+This keeps a docs push from making a red commit deployable: `deploy.sh` deploys a commit whose own
+run passed, and a skipped run passes only on top of code that passed. If `before`'s run is red,
+cancelled, still running or missing, or anything goes wrong, the run does everything. Each of the
+three jobs carries `if: !cancelled() && … && needs.changes.outputs.docs_only != 'true'`, so they
+also run if the `changes` job itself fails. `scripts/__tests__/image-gate.test.mjs` tests this gate
+too, against a stand-in repository and a stub `gh`.
+
 `.github/workflows/extended-nightly.yml` ("Extended tier (weekly)") runs the extended tier in 6
 shards on `main` every Monday at 05:17 UTC (daily until 2026-12-02), and on any branch by hand
 (`gh workflow run extended-nightly.yml -R br1an-c0des/paperclip --ref <branch>`). It only reports.
@@ -100,7 +119,8 @@ location and no added line trips a Markdown scanner.
   Each has a pattern for the added lines it can fail on. For `cli-invocation-safety.test.ts`, that's
   a line mentioning `paperclipai`.
 - **The CLI:** `node scripts/docs-only.mjs --base main [<ref>]` compares the ref's committed changes
-  with its merge base with `main`. It exits 0 and lists the files for a docs-only change, exits 1
+  with its merge base with `main` (`--since <commit>` compares with that commit directly, as
+  `test.yml`'s docs-only gate does). It exits 0 and lists the files for a docs-only change, exits 1
   and lists the files that aren't with the reason (an empty change isn't docs-only), and exits 2 on
   a usage or git error.
 - **The guard test:** `scripts/__tests__/docs-only.test.mjs` (in `test:runner`) lists the core tier
